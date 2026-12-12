@@ -440,6 +440,12 @@ select.s{padding:9px 14px;border-radius:10px;border:1px solid var(--a);backgroun
 .pp2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
 .odoo{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;border-radius:14px;border:1px solid var(--b);background:linear-gradient(90deg,var(--bgA),transparent)}
 .odoo b{color:var(--b)}
+#odfab{position:fixed;left:14px;bottom:14px;z-index:60;display:flex;gap:8px}
+#odfab button{display:flex;align-items:center;gap:6px;padding:9px 14px;border-radius:30px;border:1px solid rgba(212,175,55,.6);background:rgba(8,40,42,.88);color:#f4e7b0;cursor:pointer;font-size:13px;backdrop-filter:blur(8px);box-shadow:0 8px 22px rgba(0,0,0,.35);transition:transform .2s,box-shadow .2s}
+#odfab button:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(212,175,55,.3)}
+@media(max-width:600px){#odfab button span{display:none}}
+#brandmark{position:fixed;right:14px;bottom:14px;z-index:60;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border-radius:30px;background:rgba(8,40,42,.88);border:1px solid rgba(212,175,55,.45);backdrop-filter:blur(8px);color:#f4e7b0;font-weight:800;font-size:15px;pointer-events:none}
+#brandmark img{width:30px;height:30px;border-radius:50%;background:#fff;object-fit:contain;padding:2px}
 </style>
 
 
@@ -1929,7 +1935,7 @@ function qSave(){QX.d[QX.tab]={rows:AN.rows,cols:AN.cols,role:AN.role,name:AN.na
 function qsRender(v){
  let h=`<div class="qtabs">${QT.map(([id,n,ic],i)=>`<button class="qtab ${QX.tab===id?'on':''}" data-qt="${id}" style="animation-delay:${i*80}ms"><span>${ic}</span>${n}</button>`).join('')}</div>`;
  h+=`<div class="ctl"><label>نوع الداتا <select id="qk" class="s">${Object.entries(KINDS).map(([i,o])=>`<option value="${i}" ${i===AN.kind?'selected':''}>${o.ar}</option>`).join('')}</select></label><label class="drop">📂 ارفع الشيت<input type="file" id="qf" accept=".xlsx,.xls,.csv" hidden></label>${AN.rows?`<span class="chip">📄 ${esc(AN.name)} · ${fmt(AN.rows.length)} صف</span><button class="rb" id="qpb">⬇ Power BI (حزمة .pbip)</button><span class="chip" id="anst"></span>`:''}</div>`;
- if(QX.tab==='pf')h+=odooPanel();
+ h+=odooPanel();
  if(!AN.rows)h+='<div class="empty">ارفع الشيت لهذه الصفحة وأنا أطلّعلك أهم الأسئلة. (الأسئلة المخصصة لكل صفحة هتتضاف لما تحددها، حالياً أسئلة تلقائية من الداتا)</div>';
  else{
   if(!AN.qs)AN.qs=QX.tab==='pay'?payQs():QX.tab==='pf'?pfQs():mkQs();AN.qC=AN.qs.C;const Q=AN.qs,q=Q[Math.min(AN.qi,Q.length-1)];
@@ -1944,7 +1950,7 @@ function qsRender(v){
  if($('qpb'))$('qpb').onclick=()=>anPbip($('anst'),true);
  v.querySelectorAll('[data-odoo]').forEach(b=>b.onclick=ev=>{burst(ev);odooLoad(b.dataset.odoo)});
  v.querySelectorAll('[data-orefresh]').forEach(b=>b.onclick=ev=>{burst(ev);odooRefresh(b.dataset.orefresh)});
- v.querySelectorAll('[data-ologout]').forEach(b=>b.onclick=odooLogout);
+ v.querySelectorAll('[data-ologout]').forEach(b=>b.onclick=odooLogout);odBind(v);
  if(QX.tab==='pf'&&!AN.rows)odooInit();
  $('qk').onchange=e=>{AN.kind=e.target.value;if(AN.raw)anPrep(AN.kind,AN.raw);AN.qs=null;AN.qi=0;qsRender(v)};
  $('qf').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=await readAct(f,false);AN.name=f.name;AN.raw=r.rows;anPrep(AN.kind,r.rows);AN.qs=null;AN.qi=0;qsRender(v)};
@@ -2075,11 +2081,23 @@ const jf=(u,opt)=>fetch(u,opt).then(async r=>{if(r.status===401){const e=new Err
 const OH={headers:{'X-Requested-With':'dashboard'}};
 const BN={RIB:'بنك الرياض (RIB)',SAB:'بنك ساب (SAB)'};
 function odooPanel(){
- const o=QX.odoo=QX.odoo||{},me=o.me;
- if(window.__ODOO__){const E=window.__ODOO__;return`<div class="odoo"><b>🔗 Odoo</b><span class="chip">${esc(BN[E.bank]||E.bank)} · آخر تحديث ${esc(E.updated)} · ${fmt(E.rows)} صف</span><small class="cfl">اختيار البنك والتحديث من الشريط الجانبي</small></div>`}
- if(!me)return`<div class="odoo"><b>🔗 Odoo</b><span class="chip" id="ost">${esc(o.msg||'جاري التحقق من الدخول…')}</span></div>`;
- const cur=me.banks.find(b=>b.bank===o.bank);
- return`<div class="odoo"><b>🔗 Odoo</b><span class="chip">👤 ${esc(me.user)}${me.admin?' (مدير)':''}</span>${me.banks.map(b=>`<button class="rb ${o.bank===b.bank?'on':''}" data-odoo="${b.bank}">${BN[b.bank]||b.bank}</button>`).join('')||'<span class="chip">لا توجد بنوك مسموحة لحسابك</span>'}${cur?`<span class="chip">آخر تحديث: ${esc(cur.updated||'لم يتم بعد')}${cur.rows?' · '+fmt(cur.rows)+' صف':''}</span>`:''}${me.can_refresh&&cur?`<button class="rb" data-orefresh="${o.bank}">🔄 تحديث الآن من Odoo</button>`:''}${me.admin?`<label>صفوف للتجربة <input type="number" class="s" id="olim" style="width:90px" value="${o.lim??''}" placeholder="الكل"></label>`:''}<small class="cfl">تحديث تلقائي يومياً ${esc((me.schedule||[]).join(' ، '))}</small><button class="rb" data-ologout>خروج</button><span class="chip" id="ost">${esc(o.msg||'')}</span></div>`;
+ const E=window.__ODOO__;if(!E)return'';
+ const t=window.__ODT||QX.tab,s=(E.sets||{})[t]||{};
+ let chip;
+ if(s.rows!=null&&s.updated)chip=`${esc(E.bankName)} · ${esc(s.ar||'')} · آخر تحديث ${esc(s.updated)} · ${fmt(s.rows)} صف${s.stale?' · ⚠️ قديمة':''}${s.state==='running'?' · ⏳ تحديث شغال':''}`;
+ else if(s.state==='running')chip='⏳ جاري السحب من Odoo… ('+fmt(s.done||0)+(s.total?' / '+fmt(s.total):'')+') — اضغط 🔃 لعرض الجديد لما يخلص';
+ else if(s.state==='error')chip='❌ تعذّر السحب: '+(s.error||'');
+ else chip='لا توجد بيانات من Odoo بعد';
+ return `<div class="odoo"><b>🔗 Odoo</b><span class="chip" style="cursor:default">${chip}</span>${E.canRefresh?'<button class="rb" data-orefresh="1">🔄 تحديث من Odoo</button>':''}<button class="rb" data-oview="1">🔃 عرض الأحدث</button></div>`;
+}
+function stClick(label){
+ try{const d=window.parent.document,b=[...d.querySelectorAll('button')].find(x=>(x.innerText||'').includes(label));if(b){b.click();return true}}catch(e){}
+ odToast('استخدم زر «'+label+'» من الشريط الجانبي');return false;
+}
+function odToast(m){const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:#0b3a3a;color:#fff;padding:10px 18px;border-radius:12px;z-index:99999;border:1px solid #d4af37;font-size:14px';document.body.appendChild(d);setTimeout(()=>d.remove(),3500)}
+function odBind(root){
+ root.querySelectorAll('[data-orefresh]').forEach(b=>b.onclick=ev=>{odToast('🔄 جاري طلب التحديث من Odoo…');stClick('تحديث الآن')});
+ root.querySelectorAll('[data-oview]').forEach(b=>b.onclick=ev=>{stClick('عرض آخر')});
 }
 async function odooInit(){
  const o=QX.odoo=QX.odoo||{};if(o.tried||window.__ODOO__)return;o.tried=true;
@@ -2108,6 +2126,7 @@ async function odooLoad(bank){
  }catch(e){if(e.code===401){location.href='/login';return}set('تعذّر التحميل: '+e.message);}
 }
 async function odooRefresh(bank){
+ if(window.__ODOO__){stClick('تحديث الآن');return}
  const o=QX.odoo=QX.odoo||{};o.bank=bank;
  const set=m=>{o.msg=m;const e=$('ost');if(e)e.textContent=m},lim=$('olim')?+$('olim').value||0:0;
  const q='kind=portfolio&bank='+bank;
@@ -2124,13 +2143,41 @@ async function odooRefresh(bank){
 async function odooLogout(){try{await jf('/api/logout',{method:'POST',...OH})}catch(e){}location.href='/login'}
 async function odooEmbedBoot(){
  const E=window.__ODOO__;if(!E)return;
+ const MAP={pf:'pf',pay:'pay',col:'act'},BK={RIB:'riyad',SAB:'sab'};
  try{
-  const bin=Uint8Array.from(atob(E.b64),c=>c.charCodeAt(0));
-  const txt=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-  const d=JSON.parse(txt),rows=d.rows.map(a=>{const r={};d.columns.forEach((c,i)=>r[c]=a[i]);return r});
-  E.b64='';QX.tab='pf';qLoad();AN.name='Odoo · '+E.bank+' · آخر تحديث '+E.updated;AN.raw=rows;anPrep('pf',rows);AN.qs=null;AN.qi=0;qSave();
+  const dec=async b64=>{const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+   const txt=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+   const d=JSON.parse(txt);return d.rows.map(a=>{const r={};d.columns.forEach((c,i)=>r[c]=a[i]);return r})};
+  const loaded={};
+  for(const t of ['pf','pay','col']){const s=(E.sets||{})[t];if(!s||!s.b64)continue;loaded[t]=await dec(s.b64);s.b64=''}
+  /* صفحات "أهم الأسئلة" */
+  for(const t in loaded){if(!loaded[t].length)continue;QX.tab=t;qLoad();AN.name='Odoo · '+E.bank+' · '+E.sets[t].updated;AN.raw=loaded[t];anPrep(MAP[t],loaded[t]);AN.qs=null;AN.qi=0;qSave()}
+  /* صفحات البنك: التقارير (من المحفظة) + السدادات + النشاط */
+  const b=BK[E.bank];
+  if(b){
+   if(loaded.pf&&loaded.pf.length){for(const i of [0,1,2])store[b]['r'+i]=loaded.pf}
+   if(loaded.pay&&loaded.pay.length)load(gS(b),loaded.pay);
+   if(loaded.col&&loaded.col.length){const S=gA(b);S.rows=loaded.col;S.keys=Object.keys(loaded.col[0]);S.sheet='Odoo';S.name='Odoo · '+E.sets.col.updated;S.f={};S.from='';S.to='';S.pdStamp=null}
+   document.querySelectorAll('.bcard[data-b]').forEach(c=>{if((c.dataset.b==='riyad'||c.dataset.b==='sab')&&c.dataset.b!==b)c.style.display='none'});
+  }
+  odooChrome();
+  QX.tab=loaded.pf?'pf':(Object.keys(loaded)[0]||'pf');qLoad();
   AN.view='qs';go('an');anRender();
  }catch(e){document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;inset:0;display:grid;place-items:center;background:#0b0b12;color:#fff;z-index:999;padding:20px;text-align:center">تعذّر تحميل بيانات Odoo: '+e.message+'</div>')}
+}
+/* شريط Odoo داخل صفحات البنك + زراير عائمة في كل الصفحات + لوجو الشركة */
+function odooChrome(){
+ const E=window.__ODOO__;
+ const map={reports:'pf',payments:'pay',activity:'col'};
+ const addBar=()=>{const P=$('page');if(!P||!$('app').classList.contains('on'))return;const t=map[tab];if(!t)return;
+  if(P.firstElementChild&&P.firstElementChild.classList.contains('odoo'))return;
+  window.__ODT=t;const d=document.createElement('div');d.innerHTML=odooPanel();window.__ODT=null;
+  const bar=d.firstElementChild;P.insertBefore(bar,P.firstChild);odBind(bar)};
+ const P0=$('page');if(P0)new MutationObserver(addBar).observe(P0,{childList:true});
+ const fab=document.createElement('div');fab.id='odfab';
+ fab.innerHTML=(E.canRefresh?'<button data-orefresh="1" title="تحديث البيانات من Odoo">🔄 <span>تحديث من Odoo</span></button>':'')+'<button data-oview="1" title="عرض آخر بيانات جاهزة">🔃 <span>عرض الأحدث</span></button>';
+ document.body.appendChild(fab);odBind(fab);
+ if(E.logo){const m=document.createElement('div');m.id='brandmark';m.innerHTML='<img alt="" src="data:image/png;base64,'+E.logo+'"><b>إجادة</b>';document.body.appendChild(m)}
 }
 /* ---- PBIP export ---- */
 const gid=()=>'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:r&3|8).toString(16)});

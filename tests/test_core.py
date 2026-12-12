@@ -77,6 +77,18 @@ class Slots(unittest.TestCase):
         self.assertEqual(core.refresh_slot(dt.datetime(2026, 12, 11, 12, 0, tzinfo=tz), "bad"), "2026-12-11 06:00")
 
 
+class Interval(unittest.TestCase):
+    def test_15min(self):
+        f = lambda h, m: core.interval_slot(dt.datetime(2026, 12, 11, h, m, tzinfo=core.TZ), 15)
+        self.assertEqual(f(12, 0), "2026-12-11 12:00")
+        self.assertEqual(f(12, 14), "2026-12-11 12:00")
+        self.assertEqual(f(12, 15), "2026-12-11 12:15")
+        self.assertEqual(f(23, 59), "2026-12-11 23:45")
+        self.assertEqual(f(0, 3), "2026-12-11 00:00")
+        utc = dt.datetime(2026, 12, 11, 9, 20, tzinfo=dt.timezone.utc)      # 12:20 الرياض
+        self.assertEqual(core.interval_slot(utc, 15), "2026-12-11 12:15")
+
+
 class Columns(unittest.TestCase):
     H = ["Debitor", "Net Amount", "Amount", "Assign Date", "Debitor Phone", "Main State", "Claim/التمويل-Product",
          "تصنيف فئة عمر الدين - التمويل", "حالة العميل القانونية - التمويل", "التمويل - CUST EMPLOYER", "Junk", "Junk2"]
@@ -221,6 +233,60 @@ class Pull(unittest.TestCase):
         self.assertFalse(r[2]["ok"])
 
 
+class Kinds(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.fake = mo.FakeOdoo(n_rib=20, n_sab=7)
+        cls.srv, cls.url = mo.serve(cls.fake)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def test_payments_all_and_window(self):
+        r = core.pull_bank(cfg(self.url), "RIB", kind="pay")
+        cols, rows = decode(r)
+        self.assertEqual((r["rows"], cols[:3]), (60, ["Payment", "Date of Receipt", "Collected By"]))
+        r30 = core.pull_bank(cfg(self.url), "RIB", kind="pay", days=10)
+        self.assertEqual(r30["rows"], 11)                    # اليوم + آخر 10 أيام
+
+    def test_activity_window_and_banks_isolated(self):
+        r = core.pull_bank(cfg(self.url), "SAB", kind="act", days=5)
+        cols, rows = decode(r)
+        self.assertEqual(r["rows"], 6)
+        self.assertEqual(cols[0], "Created on")
+
+    def test_tz_context_sent(self):
+        core.pull_bank(cfg(self.url), "SAB", kind="act", days=1, tz="Asia/Riyadh")
+        self.assertEqual(self.fake.last_context, {"tz": "Asia/Riyadh"})
+
+    def test_type_ids_override(self):
+        r = core.pull_bank(cfg(self.url), "SAB", kind="pf", type_ids=[1])      # ندّي ids بتاعة RIB صراحةً
+        self.assertEqual(r["rows"], 20)
+
+    def test_empty_window_is_warning_not_error(self):
+        f = mo.FakeOdoo(n_rib=3)
+        f.pays = []
+        srv, url = mo.serve(f)
+        try:
+            r = core.pull_bank(cfg(url), "RIB", kind="pay", days=5)
+            self.assertEqual(r["rows"], 0)
+            self.assertTrue(r["warnings"])
+        finally:
+            srv.shutdown()
+
+    def test_diagnose(self):
+        d = core.diagnose(cfg(self.url), ["RIB", "SAB"])
+        self.assertEqual({t["name"]: t["records"] for t in d["types"]}, {"RIB": 20, "SAB": 7})
+        self.assertEqual([b["records"] for b in d["banks"]], [20, 7])
+        self.assertTrue(d["banks"][0]["pay"].startswith("✅"))
+
+    def test_reports_columns_survive_prune(self):
+        H = ["Debitor", "Net Amount", "Follow up Due Date", "Follow up Last Date", "Sales Team", "Salesperson", "Junk", "Junk2"]
+        k = core.pick_columns(H, True)
+        self.assertEqual(k, [0, 1, 2, 3, 4, 5])
+
+
 class HubTests(unittest.TestCase):
     def wait(self, hub, key, t=10):
         end = time.time() + t
@@ -230,7 +296,7 @@ class HubTests(unittest.TestCase):
     def test_success_and_failure_keeps_old(self):
         calls = {"n": 0}
 
-        def pull(odoo, bank, limit=0, prune=True, progress=None):
+        def pull(odoo, bank, limit=0, prune=True, progress=None, **kw):
             calls["n"] += 1
             progress(5, 10)
             if odoo.get("boom"):
@@ -255,7 +321,7 @@ class HubTests(unittest.TestCase):
         import threading
         gate = threading.Event()
 
-        def pull(odoo, bank, limit=0, prune=True, progress=None):
+        def pull(odoo, bank, limit=0, prune=True, progress=None, **kw):
             gate.wait(5)
             return {"rows": 1, "seconds": 0, "updated": "x"}
         h = core.Hub(pull_fn=pull)
@@ -267,7 +333,7 @@ class HubTests(unittest.TestCase):
         self.assertEqual(h.job(k)["by"], "a")
 
     def test_test_sample_does_not_touch_production(self):
-        def pull(odoo, bank, limit=0, prune=True, progress=None):
+        def pull(odoo, bank, limit=0, prune=True, progress=None, **kw):
             return {"rows": limit or 1000, "seconds": 0, "updated": "x"}
         h = core.Hub(pull_fn=pull)
         for k in (("RIB", 0), ("RIB", 100), ("RIB", 200)):

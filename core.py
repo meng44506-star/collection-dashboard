@@ -27,6 +27,13 @@ from collections import deque
 MODEL = "crm.lead"                 # المطالبات / المحفظة
 TYPE_MODEL = "res.lead.type"       # Portfolio Type
 TYPE_FIELD = "lead_type_id"
+KINDS = {   # نوع البيانات -> موديل Odoo وحقل التاريخ المستخدم في فلتر الفترة
+    "pf":  {"model": MODEL, "date_field": None, "ar": "المحفظة"},
+    "pay": {"model": "request.collection", "date_field": "receipt_date", "ar": "السدادات"},
+    "act": {"model": "debtor.followup", "date_field": "create_date", "ar": "النشاط"},
+}
+DEFAULT_DAYS = {"pf": 0, "pay": 100, "act": 31}   # آخر كام يوم يتسحب (0 = الكل)
+DEFAULT_TZ = "Asia/Riyadh"
 CHUNK = 1000                       # عدد السجلات في كل طلب export
 RETRIES = 3
 RETRY_DELAY = 3.0                  # ثواني (بتتضاعف). الاختبارات بتخليها 0
@@ -53,7 +60,8 @@ _PF_EXPECTED = ("state", "amt", "asg", "phone", "prod", "age", "legal", "emp")
 # أنماط احتياطية قديمة (تتجمّع مع الأعمدة المكتشفة، عشان التقليل ما يشيلش حاجة بالغلط)
 _KEEP = [r"debit|debtor", r"^net amount$", r"^amount$", r"assign date", r"debitor phone", r"main state",
          r"product", r"عمر.*الدين", r"القانونية", r"employer|جهة.?العمل", r"phone|mobile|جوال",
-         r"تاريخ.?ال[اإ]سناد", r"debt.?age|aging", r"legal"]
+         r"تاريخ.?ال[اإ]سناد", r"debt.?age|aging", r"legal",
+         r"^follow ?up (due|last) date$", r"^sales ?team$", r"^salesperson$"]
 
 
 class OdooError(Exception):
@@ -83,6 +91,18 @@ def refresh_slot(now, hhmm="06:00", tz=TZ):
     b = n.replace(hour=h, minute=m, second=0, microsecond=0)
     if n < b:
         b -= dt.timedelta(days=1)
+    return b.strftime("%Y-%m-%d %H:%M")
+
+
+def interval_slot(now, minutes, tz=TZ):
+    """قيمة بتتغير كل `minutes` دقيقة (مثلاً 15 -> 12:00, 12:15, 12:30...)."""
+    minutes = max(1, int(minutes))
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=tz)
+    n = now.astimezone(tz)
+    total = n.hour * 60 + n.minute
+    b = n.replace(hour=(total // minutes * minutes) // 60 % 24, minute=(total // minutes * minutes) % 60,
+                  second=0, microsecond=0)
     return b.strftime("%Y-%m-%d %H:%M")
 
 
@@ -172,8 +192,18 @@ def detect_columns(headers):
     return out
 
 
-def check_columns(headers):
+_KIND_NEEDS = {
+    "pay": ["Payment", "Date of Receipt", "Collected By"],
+    "act": ["Created on", "Created by", "Notes"],
+}
+
+
+def check_columns(headers, kind="pf"):
     """يرجّع (warnings, errors) حسب الأعمدة اللي اللوحة محتاجاها."""
+    if kind != "pf":
+        have = {_cn(h) for h in headers}
+        return ["عمود '%s' غير موجود في قالب %s — الصفحات المعتمدة عليه مش هتشتغل" % (n, KINDS[kind]["ar"])
+                for n in _KIND_NEEDS.get(kind, []) if _cn(n) not in have], []
     det = detect_columns(headers)
     errors, warns = [], []
     for r in _PF_REQUIRED:
@@ -288,7 +318,7 @@ class OdooClient:
             "%s.%s" % (model, method))
 
 
-def _labels(cl, paths):
+def _labels(cl, paths, model0=MODEL):
     """نفس عناوين الأعمدة اللي بتظهر في Export اليدوي (بتدعم أي عمق مثل a/b/c)."""
     cache = {}
 
@@ -305,7 +335,7 @@ def _labels(cl, paths):
         if p == "id":
             out.append("External ID")
             continue
-        model, lab, parts = MODEL, [], p.split("/")
+        model, lab, parts = model0, [], p.split("/")
         for i, part in enumerate(parts):
             f = fields_of(model).get(part) if model else None
             if not f:
@@ -324,12 +354,12 @@ def _labels(cl, paths):
     return headers
 
 
-def _template_and_type(cl, bank):
+def _template_and_type(cl, bank, model=MODEL, type_ids=None):
     warns = []
-    tm = cl.call("ir.exports", "search_read", [[("resource", "=", MODEL), ("name", "=", bank)]],
+    tm = cl.call("ir.exports", "search_read", [[("resource", "=", model), ("name", "=", bank)]],
                  {"fields": ["name", "export_fields"], "order": "id", "limit": 5})
     if not tm:
-        raise OdooError("مفيش قالب تصدير (Export template) اسمه '%s' على %s." % (bank, MODEL))
+        raise OdooError("مفيش قالب تصدير (Export template) اسمه '%s' على %s." % (bank, model))
     if len(tm) > 1:
         warns.append("يوجد %d قوالب تصدير بنفس الاسم '%s' — اتستخدم الأقدم (id=%s). الأفضل تحذف المكرر." % (len(tm), bank, tm[0]["id"]))
     lines = cl.call("ir.exports.line", "read", [tm[0]["export_fields"]], {"fields": ["name"]})
@@ -337,6 +367,8 @@ def _template_and_type(cl, bank):
     paths = [l["name"] for l in lines]
     if not paths:
         raise OdooError("قالب التصدير '%s' فاضي (مفيهوش حقول)." % bank)
+    if type_ids:           # تحديد صريح من Secrets: [type_ids] SAB = [5]
+        return paths, [int(x) for x in type_ids], warns
     tids = [t[0] for t in cl.call(TYPE_MODEL, "name_search", [bank], {"operator": "=", "limit": 20})]
     if not tids:
         raise OdooError("نوع المحفظة (Portfolio Type) '%s' غير موجود." % bank)
@@ -345,32 +377,46 @@ def _template_and_type(cl, bank):
     return paths, tids, warns
 
 
-def pull_bank(odoo, bank, limit=0, prune=True, progress=None, client=None, timeout=300):
-    """نفس خطوات التصدير اليدوي: فلتر Portfolio Type + قالب التصدير المحفوظ + export_data."""
+def pull_bank(odoo, bank, limit=0, prune=True, progress=None, client=None, timeout=300,
+              kind="pf", days=0, type_ids=None, tz=DEFAULT_TZ):
+    """نفس خطوات التصدير اليدوي: فلتر Portfolio Type + قالب التصدير المحفوظ + export_data.
+    kind: pf = المحفظة، pay = السدادات، act = النشاط. days: آخر كام يوم (للسدادات/النشاط)."""
+    if kind not in KINDS:
+        raise OdooError("نوع بيانات غير معروف: %s" % kind)
+    spec = KINDS[kind]
+    model = spec["model"]
     t0 = time.time()
     cl = client or OdooClient(odoo, timeout=timeout)
     cl.authenticate()
-    paths, tids, warns = _template_and_type(cl, bank)
-    headers = _labels(cl, paths)
-    w2, errs = check_columns(headers)
+    paths, tids, warns = _template_and_type(cl, bank, model, type_ids)
+    headers = _labels(cl, paths, model)
+    w2, errs = check_columns(headers, kind)
     if errs:
-        raise OdooError("قالب '%s' ناقص: %s. الأعمدة الموجودة: %s" % (bank, " + ".join(errs), " | ".join(headers[:25])))
+        raise OdooError("قالب '%s' (%s) ناقص: %s. الأعمدة الموجودة: %s" % (bank, spec["ar"], " + ".join(errs), " | ".join(headers[:25])))
     warns += w2
+    domain = [(TYPE_FIELD, "in", tids)]
+    df = spec["date_field"]
+    if days and df:
+        since = (dt.datetime.now(TZ) - dt.timedelta(days=int(days))).strftime("%Y-%m-%d")
+        domain.append((df, ">=", since + (" 00:00:00" if df == "create_date" else "")))
     kw = {"order": "id"}
     if limit:
         kw["limit"] = int(limit)
-    ids = cl.call(MODEL, "search", [[(TYPE_FIELD, "in", tids)]], kw)
+    ids = cl.call(model, "search", [domain], kw)
     total = len(ids)
     if total == 0:
-        raise OdooError("مفيش أي سجلات للبنك '%s' (Portfolio Type) — اتأكد من الفلتر والصلاحيات." % bank)
-    keep = pick_columns(headers, prune)
+        if kind == "pf":
+            raise OdooError("مفيش أي سجلات للبنك '%s' (Portfolio Type) — اتأكد من الفلتر والصلاحيات." % bank)
+        warns.append("مفيش %s للبنك %s في الفترة المحددة (آخر %s يوم)" % (spec["ar"], bank, days or "كل"))
+    keep = pick_columns(headers, prune and kind == "pf")
     cols = [headers[i] for i in keep]
     buf, n = io.BytesIO(), 0
+    ctx = {"context": {"tz": tz}} if tz else {}
     with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=6) as gz:
         gz.write(('{"columns":' + json.dumps(cols, ensure_ascii=False) + ',"rows":[').encode("utf-8"))
         first = True
         for i in range(0, total, CHUNK):
-            res = cl.call(MODEL, "export_data", [ids[i:i + CHUNK], paths])
+            res = cl.call(model, "export_data", [ids[i:i + CHUNK], paths], ctx)
             datas = res.get("datas") if isinstance(res, dict) else None
             if datas is None:
                 raise OdooError("رد غير متوقع من export_data")
@@ -386,9 +432,44 @@ def pull_bank(odoo, bank, limit=0, prune=True, progress=None, client=None, timeo
     if n < total:
         raise OdooError("البيانات ناقصة: اتسحب %d صف من %d سجل. السحب اتلغى عشان ما تظهرش أرقام ناقصة." % (n, total))
     return {"b64": base64.b64encode(buf.getvalue()).decode("ascii"), "rows": n, "records": total,
-            "columns": len(cols), "all_columns": len(headers),
+            "columns": len(cols), "all_columns": len(headers), "kind": kind, "days": int(days or 0),
             "updated": dt.datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
             "seconds": round(time.time() - t0, 1), "warnings": warns, "limit": int(limit or 0)}
+
+
+def diagnose(odoo, banks, type_ids_cfg=None, timeout=60):
+    """فحص يوضح أي Portfolio Types موجودة وأعدادها، وإزاي كل بنك بيتربط بيها، وقوالب كل نوع بيانات."""
+    cl = OdooClient(odoo, timeout=timeout)
+    cl.authenticate()
+    types = cl.call(TYPE_MODEL, "search_read", [[]], {"fields": ["name"], "order": "id", "limit": 300})
+    trows = []
+    for t in types:
+        cnt = cl.call(MODEL, "search_count", [[(TYPE_FIELD, "=", t["id"])]])
+        trows.append({"id": t["id"], "name": t["name"], "records": cnt})
+    banks_info, has_field = [], {}
+    for b in banks:
+        cfg_ids = [int(x) for x in ((type_ids_cfg or {}).get(b) or [])]
+        matched = [t["id"] for t in types if t["name"] == b]
+        use = cfg_ids or matched
+        info = {"bank": b, "source": "Secrets [type_ids]" if cfg_ids else "اسم النوع = اسم البنك", "ids": use,
+                "names": [t["name"] for t in types if t["id"] in use],
+                "records": cl.call(MODEL, "search_count", [[(TYPE_FIELD, "in", use)]]) if use else 0}
+        for k, spec in KINDS.items():
+            tm = cl.call("ir.exports", "search_read", [[("resource", "=", spec["model"]), ("name", "=", b)]],
+                         {"fields": ["name", "export_fields"], "order": "id", "limit": 5})
+            if spec["model"] not in has_field:
+                try:
+                    fg = cl.call(spec["model"], "fields_get", [], {"attributes": ["type"]})
+                    has_field[spec["model"]] = TYPE_FIELD in fg
+                except OdooError:
+                    has_field[spec["model"]] = None
+            hf = has_field[spec["model"]]
+            info[k] = "%s%s" % ("✅ قالب بـ %d حقل" % len(tm[0]["export_fields"]) if tm else "❌ مفيش قالب باسم %s" % b,
+                                "" if hf else (" · ⚠️ الموديل مفيهوش حقل %s" % TYPE_FIELD if hf is False else " · ⚠️ تعذّر فحص الحقول"))
+            if len(tm) > 1:
+                info[k] += " · ⚠️ %d قوالب بنفس الاسم" % len(tm)
+        banks_info.append(info)
+    return {"types": trows, "banks": banks_info}
 
 
 def preflight(odoo, banks, timeout=60):
@@ -420,6 +501,7 @@ class Hub:
         self.audit_log = deque(maxlen=1000)
         self.fails = {}
         self._pull = pull_fn or pull_bank
+        self._sem = threading.Semaphore(2)     # أقصى سحبين متزامنين على Odoo
         self.backoff_seconds = backoff_seconds
         self.manual_cooldown = manual_cooldown
 
@@ -480,39 +562,43 @@ class Hub:
             return False
         return not self.running(key)
 
-    def start(self, key, odoo, slot, who, prune=True, kind="auto"):
-        bank, limit = key
+    def start(self, key, odoo, slot, who, prune=True, trigger="auto", days=0, type_ids=None, tz=DEFAULT_TZ):
+        bank, limit = key[0], key[1]
+        kind = key[2] if len(key) > 2 else "pf"
         with self.lock:
             if self.running(key):
                 return False
-            j = {"state": "running", "done": 0, "total": 0, "error": "", "by": who, "kind": kind,
+            j = {"state": "running", "done": 0, "total": 0, "error": "", "by": who, "kind": trigger,
                  "t0": time.time(), "t1": 0}
             self.jobs[key] = j
-        self.audit(who, "refresh_start", "%s limit=%s kind=%s" % (bank, limit, kind))
-        threading.Thread(target=self._run, args=(key, j, odoo, slot, prune), daemon=True).start()
+        self.audit(who, "refresh_start", "%s/%s limit=%s trigger=%s" % (kind, bank, limit, trigger))
+        threading.Thread(target=self._run, args=(key, j, odoo, slot, prune, days, type_ids, tz), daemon=True).start()
         return True
 
-    def _run(self, key, j, odoo, slot, prune):
-        bank, limit = key
+    def _run(self, key, j, odoo, slot, prune, days=0, type_ids=None, tz=DEFAULT_TZ):
+        bank, limit = key[0], key[1]
+        kind = key[2] if len(key) > 2 else "pf"
 
         def prog(n, total):
             j["done"], j["total"] = n, total
 
         try:
-            res = self._pull(odoo, bank, limit=limit, prune=prune, progress=prog)
+            with self._sem:
+                res = self._pull(odoo, bank, limit=limit, prune=prune, progress=prog,
+                                 kind=kind, days=days, type_ids=type_ids, tz=tz)
             with self.lock:
                 self.data[key] = {"slot": slot, "result": res}
                 if limit:   # عينة التجربة: نحتفظ بواحدة بس لكل بنك
-                    for k in [k for k in self.data if k[0] == bank and k[1] and k != key]:
+                    for k in [k for k in self.data if k[0] == bank and k[1] and k != key and k[2:] == key[2:]]:
                         self.data.pop(k, None)
                 j.update(state="done", error="", t1=time.time())
-            self.audit(j["by"], "refresh_done", "%s rows=%s sec=%s" % (bank, res["rows"], res["seconds"]))
+            self.audit(j["by"], "refresh_done", "%s/%s rows=%s sec=%s" % (kind, bank, res["rows"], res["seconds"]))
         except Exception as e:                       # noqa: BLE001 - أي خطأ لازم يتسجّل ويظهر
             msg = str(e) if isinstance(e, OdooError) else "خطأ غير متوقع: %s" % type(e).__name__
             if not isinstance(e, OdooError):
                 traceback.print_exc()
             j.update(state="error", error=msg[-400:], t1=time.time())
-            self.audit(j["by"], "refresh_failed", "%s %s" % (bank, msg[-200:]))
+            self.audit(j["by"], "refresh_failed", "%s/%s %s" % (kind, bank, msg[-200:]))
 
     def drop(self, key):
         with self.lock:

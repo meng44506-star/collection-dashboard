@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-لوحة التحصيل — تطبيق Streamlit
-- تسجيل دخول لكل مستخدم + صلاحيات لكل بنك (المدير بس هو اللي يعدّل الصلاحيات من Secrets).
-- مفتاح Odoo API محفوظ في Streamlit Secrets فقط (مش في GitHub ولا في المتصفح).
-- تحديث تلقائي يومي (أول زيارة بعد موعد التحديث) + زر تحديث يدوي حسب الصلاحية.
+لوحة التحصيل — شركة إجادة (Streamlit + Odoo)
+- تسجيل دخول لكل مستخدم + صلاحيات لكل بنك (بيعدّلها المدير فقط من Streamlit Secrets).
+- مفتاح Odoo API محفوظ في Secrets فقط (مش في GitHub ولا في المتصفح).
+- بيسحب المحفظة + السدادات + النشاط، وبيحدّث تلقائياً كل N دقيقة أو مرة يومياً، وزر تحديث يدوي حسب الصلاحية.
 """
 import json
 import os
@@ -15,15 +15,16 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import core
+import ui
 
-st.set_page_config(page_title="لوحة التحصيل", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="إجادة | لوحة التحصيل", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
 HERE = os.path.dirname(os.path.abspath(__file__))
 BN = {"RIB": "بنك الرياض (RIB)", "SAB": "بنك ساب (SAB)"}
+TAB = {"pf": "pf", "pay": "pay", "act": "col"}          # نوع البيانات -> تبويب اللوحة
+V_DASH, V_USERS, V_SYS, V_DIAG, V_LOG = "📊 لوحة التحصيل", "👥 إدارة المستخدمين", "🔌 حالة النظام والاتصال", "🔬 تشخيص البنوك", "📜 سجل النشاط"
 
-st.markdown("""<style>
-#MainMenu{visibility:hidden} footer{visibility:hidden}
-[data-testid="stSidebar"] *, .stMarkdown, .stAlert, label, .stCaption, h1, h2, h3 {direction:rtl; text-align:right}
-</style>""", unsafe_allow_html=True)
+st.markdown(ui.GLOBAL_CSS, unsafe_allow_html=True)
+LOGO = ui.logo_b64()
 
 
 # ----------------------------------------------------------------- إعدادات
@@ -42,16 +43,36 @@ def secret(name, default=None):
         return default
 
 
+def _int(v, d):
+    try:
+        return max(0, int(v))
+    except (TypeError, ValueError):
+        return d
+
+
 def app_cfg():
     a = secret("app", {}) or {}
     rt = str(a.get("refresh_time", "06:00"))
+    days = dict(core.DEFAULT_DAYS)
+    days["pay"] = _int(a.get("pay_days"), days["pay"])
+    days["act"] = _int(a.get("act_days"), days["act"])
+    kinds = [k for k in (a.get("kinds") or ["pf", "pay", "act"]) if k in core.KINDS]
+    if "pf" not in kinds:
+        kinds.insert(0, "pf")
+    tids = {}
+    for b, v in (secret("type_ids", {}) or {}).items():
+        if isinstance(v, list) and v:
+            tids[str(b)] = [int(x) for x in v]
     return {
         "refresh_time": rt if core.valid_hhmm(rt) else "06:00",
+        "refresh_minutes": _int(a.get("refresh_minutes"), 0),          # 0 = مرة يومياً، غير كده = كل N دقيقة
         "banks": [str(b) for b in a.get("banks", ["RIB", "SAB"])],
         "prune": bool(a.get("prune", True)),
-        "height": int(a.get("height", 1000)),
+        "height": _int(a.get("height"), 1000) or 1000,
         "session_hours": float(a.get("session_hours", 12)),
         "tz": core.get_tz(a.get("tz_hours", 3)),
+        "odoo_tz": str(a.get("odoo_tz", core.DEFAULT_TZ)),
+        "kinds": kinds, "days": days, "type_ids": tids,
     }
 
 
@@ -124,6 +145,7 @@ if not U:
     user_block_form("first", C["banks"])
     st.stop()
 
+
 # ----------------------------------------------------------------- تسجيل الدخول
 def current_user():
     name = st.session_state.get("user")
@@ -139,22 +161,29 @@ def current_user():
 
 me_name, me = current_user()
 if not me:
-    st.markdown("<h2 style='text-align:center'>📊 لوحة التحصيل</h2>", unsafe_allow_html=True)
-    with st.form("login"):
-        u_in = st.text_input("اسم المستخدم")
-        p_in = st.text_input("كلمة المرور", type="password")
-        ok = st.form_submit_button("دخول")
-    if ok:
-        left = HUB.locked_for(u_in)
-        if left:
-            st.error("محاولات كتير غلط. جرّب بعد %d دقيقة." % (left // 60 + 1))
-        elif core.verify_user(U, u_in, p_in):
-            HUB.login_ok(core.norm_user(u_in))
-            st.session_state.update(user=core.norm_user(u_in), login_at=time.time())
-            st.rerun()
-        else:
-            HUB.login_failed(u_in)
-            st.error("اسم المستخدم أو كلمة المرور غلط.")
+    st.markdown(ui.LOGIN_CSS, unsafe_allow_html=True)
+    st.markdown(ui.FX_HTML, unsafe_allow_html=True)
+    brand_col, form_col = st.columns([1.3, 1], gap="large")
+    with brand_col:
+        components.html(ui.brand_panel(LOGO), height=780)
+    with form_col:
+        st.markdown(ui.FORM_HEAD, unsafe_allow_html=True)
+        with st.form("login"):
+            u_in = st.text_input("اسم المستخدم")
+            p_in = st.text_input("كلمة المرور", type="password")
+            ok = st.form_submit_button("دخول  ←")
+        if ok:
+            left = HUB.locked_for(u_in)
+            if left:
+                st.error("محاولات كتير غلط. جرّب بعد %d دقيقة." % (left // 60 + 1))
+            elif core.verify_user(U, u_in, p_in):
+                HUB.login_ok(core.norm_user(u_in))
+                st.session_state.update(user=core.norm_user(u_in), login_at=time.time())
+                st.rerun()
+            else:
+                HUB.login_failed(u_in)
+                st.error("اسم المستخدم أو كلمة المرور غلط.")
+        st.markdown(ui.FORM_FOOT, unsafe_allow_html=True)
     st.stop()
 
 admin = bool(me.get("admin"))
@@ -162,18 +191,21 @@ banks = core.user_banks(me, C["banks"])
 
 # ----------------------------------------------------------------- الشريط الجانبي
 with st.sidebar:
-    st.markdown("### 👤 %s%s" % (me_name, " (مدير)" if admin else ""))
+    st.markdown(ui.sidebar_brand(LOGO), unsafe_allow_html=True)
+    st.markdown("**👤 %s%s**" % (me_name, " (مدير)" if admin else ""))
     if st.button("خروج"):
         HUB.audit(me_name, "logout")
         st.session_state.clear()
         st.rerun()
     st.divider()
-    views = ["📊 لوحة التحصيل"] + (["👥 إدارة المستخدمين", "🔌 حالة النظام والاتصال", "📜 سجل النشاط"] if admin else [])
+    views = [V_DASH] + ([V_USERS, V_SYS, V_DIAG, V_LOG] if admin else [])
     view = st.radio("القسم", views) if len(views) > 1 else views[0]
 
+odoo = secret("odoo", {}) or {}
+
 # ----------------------------------------------------------------- أقسام المدير
-if admin and view != views[0]:
-    if view == views[1]:
+if admin and view != V_DASH:
+    if view == V_USERS:
         st.header("👥 إدارة المستخدمين")
         st.caption("الصلاحيات محفوظة في Streamlit Secrets وانت بس اللي تقدر تعدّلها. هنا بتولّد البلوك وتلزقه هناك.")
         rows = [{"المستخدم": k, "مدير": bool(v.get("admin")), "البنوك": "، ".join(v.get("banks", [])) or "—",
@@ -181,41 +213,60 @@ if admin and view != views[0]:
         st.dataframe(rows, hide_index=True)
         st.subheader("إضافة مستخدم أو تعديل صلاحياته / كلمة مروره")
         user_block_form("admin", C["banks"])
-    elif view == views[2]:
+    elif view == V_SYS:
         st.header("🔌 حالة النظام والاتصال")
-        o = secret("odoo", {}) or {}
-        st.write({"عنوان Odoo": o.get("url", "—"), "قاعدة البيانات": o.get("db", "—"), "مستخدم Odoo": o.get("login", "—"),
-                  "API key": "✅ موجود" if o.get("api_key") else "❌ ناقص", "موعد التحديث اليومي": C["refresh_time"],
-                  "البنوك": C["banks"], "تقليل الأعمدة": C["prune"]})
-        if str(o.get("url", "")).lower().startswith("http://"):
+        st.write({"عنوان Odoo": odoo.get("url", "—"), "قاعدة البيانات": odoo.get("db", "—"), "مستخدم Odoo": odoo.get("login", "—"),
+                  "API key": "✅ موجود" if odoo.get("api_key") else "❌ ناقص",
+                  "التحديث": ("كل %d دقيقة" % C["refresh_minutes"]) if C["refresh_minutes"] else "يومياً بعد " + C["refresh_time"],
+                  "البنوك": C["banks"], "أنواع البيانات": C["kinds"], "فترة السدادات/النشاط (يوم)": {k: C["days"][k] for k in ("pay", "act")},
+                  "توقيت Odoo": C["odoo_tz"], "ربط يدوي لأنواع المحافظ": C["type_ids"] or "تلقائي بالاسم", "تقليل الأعمدة": C["prune"]})
+        if str(odoo.get("url", "")).lower().startswith("http://"):
             st.warning("عنوان Odoo بيبدأ بـ http:// (من غير تشفير). الأفضل https://")
         if st.button("🧪 اختبار الاتصال بـ Odoo (من غير سحب بيانات)"):
             try:
                 with st.spinner("جاري الفحص…"):
-                    res = core.preflight(o, C["banks"])
+                    res = core.preflight(odoo, C["banks"])
                 st.dataframe([{"البنك": r["bank"], "سليم": "✅" if r["ok"] else "❌", "عدد السجلات": r.get("records", "—"),
-                               "عدد حقول القالب": r.get("fields", "—"), "ملاحظات": r["details"]} for r in res],
-                             use_container_width=True, hide_index=True)
+                               "عدد حقول القالب": r.get("fields", "—"), "ملاحظات": r["details"]} for r in res], hide_index=True)
             except core.OdooError as e:
                 st.error(str(e))
         st.subheader("البيانات المحفوظة حالياً في الذاكرة")
         with HUB.lock:
-            cur = [(k, v) for k, v in HUB.data.items()]
+            cur = list(HUB.data.items())
         if cur:
-            st.dataframe([{"البنك": k[0], "وضع": "تجربة %d" % k[1] if k[1] else "كامل", "الدورة": v["slot"],
-                           "صفوف": v["result"]["rows"], "أعمدة": "%s/%s" % (v["result"]["columns"], v["result"]["all_columns"]),
+            st.dataframe([{"النوع": core.KINDS[(k[2] if len(k) > 2 else "pf")]["ar"], "البنك": k[0],
+                           "وضع": "تجربة %d" % k[1] if k[1] else "كامل", "الدورة": v["slot"], "صفوف": v["result"]["rows"],
+                           "أعمدة": "%s/%s" % (v["result"]["columns"], v["result"]["all_columns"]),
                            "آخر تحديث": v["result"]["updated"], "ثواني": v["result"]["seconds"],
-                           "تنبيهات": " | ".join(v["result"].get("warnings", [])) or "—"} for k, v in cur],
-                         use_container_width=True, hide_index=True)
+                           "تنبيهات": " | ".join(v["result"].get("warnings", [])) or "—"} for k, v in cur], hide_index=True)
         else:
             st.caption("لا توجد بيانات محمّلة بعد.")
+    elif view == V_DIAG:
+        st.header("🔬 تشخيص ربط البنوك")
+        st.caption("بيعرض كل أنواع المحافظ (Portfolio Types) في Odoo وعدد سجلات كل واحد، وإزاي كل بنك بيتربط بيها، "
+                   "وهل قوالب التصدير موجودة للمحفظة والسدادات والنشاط. استخدمه لو أرقام بنك طلعت غلط.")
+        if st.button("▶️ تشغيل التشخيص"):
+            try:
+                with st.spinner("جاري الفحص… (بيقرا من Odoo من غير سحب بيانات)"):
+                    st.session_state["diag"] = core.diagnose(odoo, C["banks"], C["type_ids"])
+            except core.OdooError as e:
+                st.error(str(e))
+        d = st.session_state.get("diag")
+        if d:
+            st.subheader("أنواع المحافظ الموجودة في Odoo")
+            st.dataframe([{"ID": t["id"], "الاسم": t["name"], "عدد السجلات": t["records"]} for t in d["types"]], hide_index=True)
+            st.subheader("ربط كل بنك")
+            st.dataframe([{"البنك": b["bank"], "طريقة الربط": b["source"], "IDs المستخدمة": ", ".join(map(str, b["ids"])) or "❌ لا يوجد",
+                           "الأنواع المطابقة": " | ".join(b["names"]) or "—", "عدد سجلات المحفظة": b["records"],
+                           "قالب المحفظة": b["pf"], "قالب السدادات": b["pay"], "قالب النشاط": b["act"]} for b in d["banks"]], hide_index=True)
+            st.info("لو بنك بيسحب بيانات بنك تاني: شوف الجدول الأول، وحدد الـ ID الصحيح لنوع المحفظة، وحطه في Secrets تحت "
+                    "[type_ids] مثلاً:  SAB = [7]")
     else:
         st.header("📜 سجل النشاط")
         st.caption("آخر 1000 حدث منذ آخر تشغيل للتطبيق (الدخول، التحديثات، الأخطاء).")
         with HUB.lock:
             log = list(HUB.audit_log)[::-1]
-        st.dataframe([{"الوقت": a, "المستخدم": b, "الحدث": c, "تفاصيل": d} for a, b, c, d in log],
-                     use_container_width=True, hide_index=True)
+        st.dataframe([{"الوقت": a, "المستخدم": b, "الحدث": c, "تفاصيل": d} for a, b, c, d in log], hide_index=True)
     st.stop()
 
 # ----------------------------------------------------------------- لوحة التحصيل
@@ -223,63 +274,111 @@ if not banks:
     st.warning("لا توجد بنوك مسموحة لحسابك. كلّم المدير.")
     st.stop()
 
-odoo = secret("odoo", {}) or {}
 with st.sidebar:
     bank = st.radio("البنك", banks, format_func=lambda b: BN.get(b, b))
     limit = int(st.number_input("🧪 وضع تجربة: عدد الصفوف (0 = كل البيانات)", min_value=0, value=0, step=1000)) if admin else 0
 
-key = (bank, limit)
-slot = core.refresh_slot(dt.datetime.now(C["tz"]), C["refresh_time"], C["tz"])
-entry = HUB.entry(key)
+KS = C["kinds"]
+keys = {k: (bank, limit, k) for k in KS}
+pkey = keys["pf"]
+_now = dt.datetime.now(C["tz"])
+INTERVAL = C["refresh_minutes"]
+slot = core.interval_slot(_now, INTERVAL, C["tz"]) if INTERVAL else core.refresh_slot(_now, C["refresh_time"], C["tz"])
+
+
+def start_kind(k, who, trigger):
+    HUB.start(keys[k], odoo, slot, who, prune=C["prune"], trigger=trigger, days=C["days"][k],
+              type_ids=C["type_ids"].get(bank), tz=C["odoo_tz"])
+
+
+can_refresh = bool(me.get("can_refresh", True)) or admin
+with st.sidebar:
+    if can_refresh and st.button("🔄 تحديث الآن من Odoo"):
+        if HUB.running(pkey):
+            st.info("فيه تحديث شغال بالفعل.")
+            st.session_state["waiting"] = pkey
+        elif HUB.cooldown_left(pkey):
+            st.warning("استنى %d ثانية قبل تحديث تاني." % HUB.cooldown_left(pkey))
+        else:
+            for k in KS:
+                if not HUB.running(keys[k]):
+                    start_kind(k, me_name, "manual")
+            st.session_state["waiting"] = pkey
+    st.button("🔃 عرض آخر بيانات جاهزة")           # أي ضغطة = إعادة تحميل اللوحة بآخر ما اتسحب
+    st.caption("تحديث تلقائي كل %d دقيقة" % INTERVAL if INTERVAL else "تحديث تلقائي يومياً بعد %s (توقيت الرياض)" % C["refresh_time"])
+
+entry = HUB.entry(pkey)
 fresh = bool(entry and entry["slot"] == slot)
 
-with st.sidebar:
-    can_refresh = bool(me.get("can_refresh", True)) or admin
-    if can_refresh and st.button("🔄 تحديث الآن من Odoo"):
-        if HUB.running(key):
-            st.info("فيه تحديث شغال بالفعل.")
-            st.session_state["waiting"] = key
-        elif HUB.cooldown_left(key):
-            st.warning("استنى %d ثانية قبل تحديث تاني." % HUB.cooldown_left(key))
-        else:
-            HUB.start(key, odoo, slot, me_name, prune=C["prune"], kind="manual")
-            st.session_state["waiting"] = key
-    st.caption("تحديث تلقائي يومياً بعد %s (توقيت الرياض)" % C["refresh_time"])
+# تحديث تلقائي لأي نوع بيانات مش من الدورة الحالية
+for k in KS:
+    e = HUB.entry(keys[k])
+    if not (e and e["slot"] == slot) and HUB.should_auto_start(keys[k]):
+        start_kind(k, "auto:" + me_name, "auto")
 
-# تحديث تلقائي لو البيانات مش من دورة النهاردة
-if not fresh and HUB.should_auto_start(key):
-    HUB.start(key, odoo, slot, "auto:" + me_name, prune=C["prune"], kind="auto")
-
-running = HUB.running(key)
-if running and (not fresh or st.session_state.get("waiting") == key):
-    wait_page(key, bank)             # بيعمل st.rerun() لما يخلص
+running = HUB.running(pkey)
+# مع التحديث كل N دقيقة: لو فيه بيانات (أقدم بدقايق) نعرضها ونحدّث في الخلفية بدل ما نخلّي المستخدم يستنى
+stale_ok = bool(INTERVAL and entry)
+if running and ((not fresh and not stale_ok) or st.session_state.get("waiting") == pkey):
+    wait_page(pkey, bank)             # بيعمل st.rerun() لما يخلص
 if not running:
     st.session_state.pop("waiting", None)
 
-job = HUB.job(key)
-entry = HUB.entry(key)
+job = HUB.job(pkey)
+entry = HUB.entry(pkey)
 if not entry:
-    st.error("تعذّر سحب البيانات من Odoo: %s" % (job.get("error") or "سبب غير معروف"))
+    st.error("تعذّر سحب بيانات المحفظة من Odoo: %s" % (job.get("error") or "سبب غير معروف"))
     st.caption("التطبيق هيحاول تاني تلقائياً بعد دقايق، أو اضغط تحديث. لو المشكلة مستمرة كلّم المدير.")
     st.stop()
 
 res = entry["result"]
-if not fresh:
+if not fresh and running:
+    st.info("🔄 جاري تحديث البيانات في الخلفية. المعروض حالياً آخر تحديث: %s." % res["updated"])
+elif not fresh:
     st.error("⚠️ فشل التحديث الأخير (%s). البيانات المعروضة قديمة — آخر تحديث ناجح: %s"
              % (job.get("error") or "غير معروف", res["updated"]))
 if limit:
-    st.warning("🧪 وضع تجربة: أول %s صف فقط — مش البيانات الكاملة." % format(res["rows"], ","))
-for w in res.get("warnings", []):
-    if admin:
-        st.warning(w)
+    st.warning("🧪 وضع تجربة: أول %s صف فقط من كل نوع — مش البيانات الكاملة." % format(limit, ","))
 
+
+def build_sets():
+    sets = {}
+    for k in KS:
+        key = keys[k]
+        e, j = HUB.entry(key), HUB.job(key)
+        d = {"state": "running" if HUB.running(key) else j.get("state", "idle"), "error": j.get("error", ""),
+             "done": int(j.get("done") or 0), "total": int(j.get("total") or 0), "ar": core.KINDS[k]["ar"]}
+        if e:
+            r = e["result"]
+            d.update(b64=r["b64"], rows=r["rows"], updated=r["updated"], stale=e["slot"] != slot,
+                     warnings=r.get("warnings", []), days=r.get("days", 0))
+        sets[TAB[k]] = d
+    return sets
+
+
+sets = build_sets()
 with st.sidebar:
-    st.success("آخر تحديث: %s\n\n%s صف" % (res["updated"], format(res["rows"], ",")))
+    st.markdown("**حالة البيانات**")
+    for k in KS:
+        s = sets[TAB[k]]
+        if s.get("rows") is not None:
+            icon = "⚠️" if s.get("stale") else "✅"
+            line = "%s %s: %s صف · %s" % (icon, s["ar"], format(s["rows"], ","), s["updated"])
+        elif s["state"] == "running":
+            line = "⏳ %s: جاري السحب…" % s["ar"]
+        else:
+            line = "❌ %s: %s" % (s["ar"], s.get("error") or "لم تُسحب بعد")
+        st.caption(line)
+        if admin:
+            for w in s.get("warnings", []):
+                st.warning(w)
+            if s["state"] == "error" and s.get("rows") is not None:
+                st.warning("%s: فشل التحديث الأخير — %s" % (s["ar"], s["error"]))
 
 if st.session_state.get("viewed") != (bank, limit):
     st.session_state["viewed"] = (bank, limit)
     HUB.audit(me_name, "view", "%s limit=%s" % (bank, limit))
 
-payload = {"bank": bank, "updated": res["updated"], "rows": res["rows"], "b64": res["b64"]}
+payload = {"bank": bank, "bankName": BN.get(bank, bank), "canRefresh": can_refresh, "logo": LOGO, "sets": sets}
 inject = "<script>window.__ODOO__=%s;</script>" % json.dumps(payload).replace("</", "<\\/")
 components.html(load_html().replace("<head>", "<head>" + inject, 1), height=C["height"], scrolling=False)

@@ -24,6 +24,16 @@ LEAD_FIELDS = {
 PRODUCT_FIELDS = {"name": {"string": "التمويل-Product", "type": "char"}, "id": {"string": "ID", "type": "integer"}}
 
 
+PAY_FIELDS = {"pay": {"string": "Payment", "type": "float"}, "rdate": {"string": "Date of Receipt", "type": "date"},
+              "by": {"string": "Collected By", "type": "char"}, "deb": {"string": "Debitor", "type": "char"},
+              "lead_type_id": {"string": "Portfolio Type", "type": "many2one", "relation": "res.lead.type"}}
+ACT_FIELDS = {"on": {"string": "Created on", "type": "datetime"}, "by": {"string": "Created by", "type": "char"},
+              "nt": {"string": "Notes", "type": "char"}, "deb": {"string": "Debtor", "type": "char"},
+              "lead_type_id": {"string": "Portfolio Type", "type": "many2one", "relation": "res.lead.type"}}
+PAY_PATHS = ["pay", "rdate", "by", "deb"]
+ACT_PATHS = ["on", "by", "nt", "deb"]
+
+
 class FakeOdoo:
     def __init__(self, n_rib=2500, n_sab=40, template_paths=None, fail_first=0):
         self.types = {1: "RIB", 2: "SAB"}
@@ -39,7 +49,24 @@ class FakeOdoo:
         self.paths = template_paths or ["debitor", "net_amount", "amount", "assign_date", "debitor_phone", "main_state",
                                         "product_id/name", "note", "age_class", "legal_state", "employer", "lead_type_id/name"]
         self.exports = [{"id": 10, "name": "RIB", "resource": "crm.lead", "export_fields": [101 + k for k in range(len(self.paths))]},
-                        {"id": 11, "name": "SAB", "resource": "crm.lead", "export_fields": [101 + k for k in range(len(self.paths))]}]
+                        {"id": 11, "name": "SAB", "resource": "crm.lead", "export_fields": [101 + k for k in range(len(self.paths))]},
+                        {"id": 12, "name": "RIB", "resource": "request.collection", "export_fields": [201 + k for k in range(4)]},
+                        {"id": 13, "name": "SAB", "resource": "request.collection", "export_fields": [201 + k for k in range(4)]},
+                        {"id": 14, "name": "RIB", "resource": "debtor.followup", "export_fields": [301 + k for k in range(4)]},
+                        {"id": 15, "name": "SAB", "resource": "debtor.followup", "export_fields": [301 + k for k in range(4)]}]
+        # سدادات ونشاط: 60 يوم لكل بنك، يوم بيوم
+        import datetime as _d
+        today = _d.date.today()
+        self.pays, self.acts = [], []
+        for t in (1, 2):
+            for k in range(60):
+                day = today - _d.timedelta(days=k)
+                self.pays.append({"type": t, "pay": 100.0 + k, "rdate": day.isoformat(), "by": "محصل %d" % (k % 3), "deb": "ع%d" % k})
+                self.acts.append({"type": t, "on": day.isoformat() + " 10:%02d:00" % (k % 60), "by": "محصل %d" % (k % 3), "nt": "تم الاتصال", "deb": "ع%d" % k})
+        for i, p in enumerate(self.pays):
+            p["id"] = i + 1
+        for i, a in enumerate(self.acts):
+            a["id"] = i + 1
         self.fail_first = fail_first
         self.calls = []
 
@@ -56,20 +83,25 @@ class FakeOdoo:
             self.fail_first -= 1
             raise OSError("simulated drop")
         if model == "ir.exports" and method == "search_read":
-            name = args[0][1][2]
-            return [e for e in self.exports if e["name"] == name][: kw.get("limit", 99)]
+            res, name = args[0][0][2], args[0][1][2]
+            return [e for e in self.exports if e["name"] == name and e["resource"] == res][: kw.get("limit", 99)]
         if model == "ir.exports.line" and method == "read":
-            return [{"id": i, "name": self.paths[i - 101]} for i in args[0]]
+            def nm(i):
+                return self.paths[i - 101] if i < 200 else PAY_PATHS[i - 201] if i < 300 else ACT_PATHS[i - 301]
+            return [{"id": i, "name": nm(i)} for i in args[0]]
         if model == "crm.lead" and method == "fields_get":
             return LEAD_FIELDS
         if model == "claim.product" and method == "fields_get":
             return PRODUCT_FIELDS
         if model == "res.lead.type" and method == "fields_get":
             return {"name": {"string": "Name", "type": "char"}}
+        if model == "res.lead.type" and method == "search_read":
+            return [{"id": k, "name": v} for k, v in self.types.items()]
         if model == "res.lead.type" and method == "name_search":
             return [[k, v] for k, v in self.types.items() if v == args[0]]
         if model == "crm.lead" and method in ("search", "search_count"):
             tids = args[0][0][2]
+            tids = tids if isinstance(tids, list) else [tids]
             ids = [l["id"] for l in self.leads if l["type"] in tids]
             if method == "search_count":
                 return len(ids)
@@ -84,6 +116,22 @@ class FakeOdoo:
                 l = by[i]
                 out.append([self.types[l["type"]] if p == "lead_type_id/name" else l[m[p]] for p in args[1]])
             return {"datas": out}
+        if model in ("request.collection", "debtor.followup"):
+            pay = model == "request.collection"
+            rows, F, P = (self.pays, PAY_FIELDS, PAY_PATHS) if pay else (self.acts, ACT_FIELDS, ACT_PATHS)
+            if method == "fields_get":
+                return F
+            if method == "search":
+                dom = args[0]
+                tids = dom[0][2]
+                since = dom[1][2] if len(dom) > 1 else None
+                key = "rdate" if pay else "on"
+                ids = [r["id"] for r in rows if r["type"] in tids and (since is None or r[key] >= since)]
+                return ids[: kw["limit"]] if kw.get("limit") else ids
+            if method == "export_data":
+                by = {r["id"]: r for r in rows}
+                self.last_context = kw.get("context")
+                return {"datas": [[by[i][p] for p in args[1]] for i in args[0]]}
         raise xmlrpc.client.Fault(1, "unknown %s.%s" % (model, method))
 
 
