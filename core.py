@@ -354,19 +354,34 @@ def _labels(cl, paths, model0=MODEL):
     return headers
 
 
-def _template_and_type(cl, bank, model=MODEL, type_ids=None):
+def _find_template(cl, model, tname):
+    """بحث بالاسم بالظبط، ولو مفيش نجرّب نفس الاسم من غير حساسية لحالة الحروف (مثلاً payment RiB = Payment RIB)."""
+    tname = str(tname).strip()
+    for op, val in (("=", tname), ("=ilike", tname.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"))):
+        tm = cl.call("ir.exports", "search_read", [[("resource", "=", model), ("name", op, val)]],
+                     {"fields": ["name", "export_fields"], "order": "id", "limit": 5})
+        if tm:
+            return tm
+    return []
+
+
+def _template_and_type(cl, bank, model=MODEL, type_ids=None, template=None):
     warns = []
-    tm = cl.call("ir.exports", "search_read", [[("resource", "=", model), ("name", "=", bank)]],
-                 {"fields": ["name", "export_fields"], "order": "id", "limit": 5})
+    tname = template or bank
+    tm = _find_template(cl, model, tname)
     if not tm:
-        raise OdooError("مفيش قالب تصدير (Export template) اسمه '%s' على %s." % (bank, model))
+        avail = cl.call("ir.exports", "search_read", [[("resource", "=", model)]], {"fields": ["name"], "order": "id", "limit": 30})
+        names = " ، ".join(sorted({a["name"] for a in avail})) or "لا توجد قوالب أصلاً"
+        raise OdooError("مفيش قالب تصدير (Export template) اسمه '%s' على %s. القوالب الموجودة على الموديل ده: %s. "
+                        "اعمل قالب بالاسم ده في Odoo (Export ← Save template)، أو حدد اسم قالب موجود في Secrets تحت [templates]."
+                        % (tname, model, names))
     if len(tm) > 1:
-        warns.append("يوجد %d قوالب تصدير بنفس الاسم '%s' — اتستخدم الأقدم (id=%s). الأفضل تحذف المكرر." % (len(tm), bank, tm[0]["id"]))
+        warns.append("يوجد %d قوالب تصدير بنفس الاسم '%s' — اتستخدم الأقدم (id=%s). الأفضل تحذف المكرر." % (len(tm), tname, tm[0]["id"]))
     lines = cl.call("ir.exports.line", "read", [tm[0]["export_fields"]], {"fields": ["name"]})
     lines.sort(key=lambda l: l["id"])
     paths = [l["name"] for l in lines]
     if not paths:
-        raise OdooError("قالب التصدير '%s' فاضي (مفيهوش حقول)." % bank)
+        raise OdooError("قالب التصدير '%s' فاضي (مفيهوش حقول)." % tname)
     if type_ids:           # تحديد صريح من Secrets: [type_ids] SAB = [5]
         return paths, [int(x) for x in type_ids], warns
     tids = [t[0] for t in cl.call(TYPE_MODEL, "name_search", [bank], {"operator": "=", "limit": 20})]
@@ -377,8 +392,36 @@ def _template_and_type(cl, bank, model=MODEL, type_ids=None):
     return paths, tids, warns
 
 
+def _range_conds(df, date_from, date_to, tz):
+    """شروط الفترة على حقل التاريخ. للحقول datetime بنحوّل حدود اليوم من توقيت الشركة لـ UTC زي ما Odoo بيخزّن."""
+    out = []
+    if not (date_from or date_to):
+        return out
+    d1 = dt.date.fromisoformat(date_from) if date_from else None
+    d2 = dt.date.fromisoformat(date_to) if date_to else None
+    if d1 and d2 and d1 > d2:
+        raise OdooError("تاريخ البداية بعد تاريخ النهاية.")
+    if df == "create_date":
+        try:
+            from zoneinfo import ZoneInfo
+            z = ZoneInfo(tz or DEFAULT_TZ)
+        except Exception:                                  # noqa: BLE001
+            z = TZ
+        utc = dt.timezone.utc
+        if d1:
+            out.append((df, ">=", dt.datetime.combine(d1, dt.time(0, 0), z).astimezone(utc).strftime("%Y-%m-%d %H:%M:%S")))
+        if d2:
+            out.append((df, "<=", dt.datetime.combine(d2, dt.time(23, 59, 59), z).astimezone(utc).strftime("%Y-%m-%d %H:%M:%S")))
+    else:
+        if d1:
+            out.append((df, ">=", d1.isoformat()))
+        if d2:
+            out.append((df, "<=", d2.isoformat()))
+    return out
+
+
 def pull_bank(odoo, bank, limit=0, prune=True, progress=None, client=None, timeout=300,
-              kind="pf", days=0, type_ids=None, tz=DEFAULT_TZ):
+              kind="pf", days=0, type_ids=None, tz=DEFAULT_TZ, template=None, date_from=None, date_to=None):
     """نفس خطوات التصدير اليدوي: فلتر Portfolio Type + قالب التصدير المحفوظ + export_data.
     kind: pf = المحفظة، pay = السدادات، act = النشاط. days: آخر كام يوم (للسدادات/النشاط)."""
     if kind not in KINDS:
@@ -388,7 +431,7 @@ def pull_bank(odoo, bank, limit=0, prune=True, progress=None, client=None, timeo
     t0 = time.time()
     cl = client or OdooClient(odoo, timeout=timeout)
     cl.authenticate()
-    paths, tids, warns = _template_and_type(cl, bank, model, type_ids)
+    paths, tids, warns = _template_and_type(cl, bank, model, type_ids, template)
     headers = _labels(cl, paths, model)
     w2, errs = check_columns(headers, kind)
     if errs:
@@ -396,7 +439,11 @@ def pull_bank(odoo, bank, limit=0, prune=True, progress=None, client=None, timeo
     warns += w2
     domain = [(TYPE_FIELD, "in", tids)]
     df = spec["date_field"]
-    if days and df:
+    rng = ""
+    if df and (date_from or date_to):                      # فترة محددة بتحل محل "آخر N يوم"
+        domain += _range_conds(df, date_from, date_to, tz)
+        rng = "%s → %s" % (date_from or "…", date_to or "…")
+    elif days and df:
         since = (dt.datetime.now(TZ) - dt.timedelta(days=int(days))).strftime("%Y-%m-%d")
         domain.append((df, ">=", since + (" 00:00:00" if df == "create_date" else "")))
     kw = {"order": "id"}
@@ -407,7 +454,7 @@ def pull_bank(odoo, bank, limit=0, prune=True, progress=None, client=None, timeo
     if total == 0:
         if kind == "pf":
             raise OdooError("مفيش أي سجلات للبنك '%s' (Portfolio Type) — اتأكد من الفلتر والصلاحيات." % bank)
-        warns.append("مفيش %s للبنك %s في الفترة المحددة (آخر %s يوم)" % (spec["ar"], bank, days or "كل"))
+        warns.append("مفيش %s للبنك %s في الفترة المحددة (%s)" % (spec["ar"], bank, rng or "آخر %s يوم" % (days or "كل")))
     keep = pick_columns(headers, prune and kind == "pf")
     cols = [headers[i] for i in keep]
     buf, n = io.BytesIO(), 0
@@ -432,12 +479,12 @@ def pull_bank(odoo, bank, limit=0, prune=True, progress=None, client=None, timeo
     if n < total:
         raise OdooError("البيانات ناقصة: اتسحب %d صف من %d سجل. السحب اتلغى عشان ما تظهرش أرقام ناقصة." % (n, total))
     return {"b64": base64.b64encode(buf.getvalue()).decode("ascii"), "rows": n, "records": total,
-            "columns": len(cols), "all_columns": len(headers), "kind": kind, "days": int(days or 0),
+            "columns": len(cols), "all_columns": len(headers), "kind": kind, "days": int(days or 0), "range": rng,
             "updated": dt.datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
             "seconds": round(time.time() - t0, 1), "warnings": warns, "limit": int(limit or 0)}
 
 
-def diagnose(odoo, banks, type_ids_cfg=None, timeout=60):
+def diagnose(odoo, banks, type_ids_cfg=None, timeout=60, templates_cfg=None):
     """فحص يوضح أي Portfolio Types موجودة وأعدادها، وإزاي كل بنك بيتربط بيها، وقوالب كل نوع بيانات."""
     cl = OdooClient(odoo, timeout=timeout)
     cl.authenticate()
@@ -455,8 +502,8 @@ def diagnose(odoo, banks, type_ids_cfg=None, timeout=60):
                 "names": [t["name"] for t in types if t["id"] in use],
                 "records": cl.call(MODEL, "search_count", [[(TYPE_FIELD, "in", use)]]) if use else 0}
         for k, spec in KINDS.items():
-            tm = cl.call("ir.exports", "search_read", [[("resource", "=", spec["model"]), ("name", "=", b)]],
-                         {"fields": ["name", "export_fields"], "order": "id", "limit": 5})
+            tn = (templates_cfg or {}).get("%s_%s" % (k, b)) or b
+            tm = _find_template(cl, spec["model"], tn)
             if spec["model"] not in has_field:
                 try:
                     fg = cl.call(spec["model"], "fields_get", [], {"attributes": ["type"]})
@@ -464,12 +511,18 @@ def diagnose(odoo, banks, type_ids_cfg=None, timeout=60):
                 except OdooError:
                     has_field[spec["model"]] = None
             hf = has_field[spec["model"]]
-            info[k] = "%s%s" % ("✅ قالب بـ %d حقل" % len(tm[0]["export_fields"]) if tm else "❌ مفيش قالب باسم %s" % b,
+            info[k] = "%s%s" % ("✅ قالب «%s» بـ %d حقل" % (tn, len(tm[0]["export_fields"])) if tm else "❌ مفيش قالب باسم «%s»" % tn,
                                 "" if hf else (" · ⚠️ الموديل مفيهوش حقل %s" % TYPE_FIELD if hf is False else " · ⚠️ تعذّر فحص الحقول"))
             if len(tm) > 1:
                 info[k] += " · ⚠️ %d قوالب بنفس الاسم" % len(tm)
         banks_info.append(info)
-    return {"types": trows, "banks": banks_info}
+    tpls = []
+    for k, spec in KINDS.items():
+        av = cl.call("ir.exports", "search_read", [[("resource", "=", spec["model"])]],
+                     {"fields": ["name", "export_fields"], "order": "id", "limit": 60})
+        tpls.append({"kind": k, "model": spec["model"], "ar": spec["ar"],
+                     "templates": [{"name": a["name"], "fields": len(a["export_fields"])} for a in av]})
+    return {"types": trows, "banks": banks_info, "templates": tpls}
 
 
 def preflight(odoo, banks, timeout=60):
@@ -562,7 +615,8 @@ class Hub:
             return False
         return not self.running(key)
 
-    def start(self, key, odoo, slot, who, prune=True, trigger="auto", days=0, type_ids=None, tz=DEFAULT_TZ):
+    def start(self, key, odoo, slot, who, prune=True, trigger="auto", days=0, type_ids=None, tz=DEFAULT_TZ, template=None,
+              date_from=None, date_to=None):
         bank, limit = key[0], key[1]
         kind = key[2] if len(key) > 2 else "pf"
         with self.lock:
@@ -572,10 +626,11 @@ class Hub:
                  "t0": time.time(), "t1": 0}
             self.jobs[key] = j
         self.audit(who, "refresh_start", "%s/%s limit=%s trigger=%s" % (kind, bank, limit, trigger))
-        threading.Thread(target=self._run, args=(key, j, odoo, slot, prune, days, type_ids, tz), daemon=True).start()
+        threading.Thread(target=self._run, args=(key, j, odoo, slot, prune, days, type_ids, tz, template, date_from, date_to), daemon=True).start()
         return True
 
-    def _run(self, key, j, odoo, slot, prune, days=0, type_ids=None, tz=DEFAULT_TZ):
+    def _run(self, key, j, odoo, slot, prune, days=0, type_ids=None, tz=DEFAULT_TZ, template=None,
+             date_from=None, date_to=None):
         bank, limit = key[0], key[1]
         kind = key[2] if len(key) > 2 else "pf"
 
@@ -585,9 +640,13 @@ class Hub:
         try:
             with self._sem:
                 res = self._pull(odoo, bank, limit=limit, prune=prune, progress=prog,
-                                 kind=kind, days=days, type_ids=type_ids, tz=tz)
+                                 kind=kind, days=days, type_ids=type_ids, tz=tz, template=template,
+                                 date_from=date_from, date_to=date_to)
             with self.lock:
                 self.data[key] = {"slot": slot, "result": res}
+                if len(key) > 3 and key[3]:   # فترة مخصصة: نحتفظ بآخر فترة بس لكل بنك/نوع
+                    for k in [k for k in self.data if k[:3] == key[:3] and len(k) > 3 and k[3] and k != key]:
+                        self.data.pop(k, None)
                 if limit:   # عينة التجربة: نحتفظ بواحدة بس لكل بنك
                     for k in [k for k in self.data if k[0] == bank and k[1] and k != key and k[2:] == key[2:]]:
                         self.data.pop(k, None)

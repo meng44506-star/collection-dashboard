@@ -83,8 +83,15 @@ class FakeOdoo:
             self.fail_first -= 1
             raise OSError("simulated drop")
         if model == "ir.exports" and method == "search_read":
-            res, name = args[0][0][2], args[0][1][2]
-            return [e for e in self.exports if e["name"] == name and e["resource"] == res][: kw.get("limit", 99)]
+            dom = args[0]
+            res = dom[0][2]
+            op, name = (dom[1][1], dom[1][2]) if len(dom) > 1 else (None, None)
+            if op == "=ilike":
+                name = name.replace("\\_", "_").replace("\\%", "%").lower()
+                ok = lambda e: e["name"].lower() == name
+            else:
+                ok = lambda e: name is None or e["name"] == name
+            return [e for e in self.exports if e["resource"] == res and ok(e)][: kw.get("limit", 99)]
         if model == "ir.exports.line" and method == "read":
             def nm(i):
                 return self.paths[i - 101] if i < 200 else PAY_PATHS[i - 201] if i < 300 else ACT_PATHS[i - 301]
@@ -124,9 +131,15 @@ class FakeOdoo:
             if method == "search":
                 dom = args[0]
                 tids = dom[0][2]
-                since = dom[1][2] if len(dom) > 1 else None
                 key = "rdate" if pay else "on"
-                ids = [r["id"] for r in rows if r["type"] in tids and (since is None or r[key] >= since)]
+                self.last_domain = dom
+
+                def okc(r):
+                    for _f, op, val in dom[1:]:
+                        if (op == ">=" and not r[key] >= val) or (op == "<=" and not r[key] <= val):
+                            return False
+                    return True
+                ids = [r["id"] for r in rows if r["type"] in tids and okc(r)]
                 return ids[: kw["limit"]] if kw.get("limit") else ids
             if method == "export_data":
                 by = {r["id"]: r for r in rows}

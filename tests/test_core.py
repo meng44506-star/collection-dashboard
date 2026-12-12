@@ -275,6 +275,57 @@ class Kinds(unittest.TestCase):
         finally:
             srv.shutdown()
 
+    def test_missing_template_lists_available(self):
+        with self.assertRaises(core.OdooError) as ctx:
+            core.pull_bank(cfg(self.url), "RIB", kind="act", template="NOPE")
+        msg = str(ctx.exception)
+        self.assertIn("NOPE", msg)
+        self.assertIn("RIB", msg)        # القوالب الموجودة بتظهر في الرسالة
+
+    def test_custom_template_name(self):
+        r = core.pull_bank(cfg(self.url), "RIB", kind="pay", template="SAB", days=3)     # قالب باسم مختلف عن البنك
+        self.assertEqual(r["rows"], 4)
+
+    def test_payments_date_range(self):
+        import datetime as d
+        day = (d.date.today() - d.timedelta(days=5)).isoformat()
+        r = core.pull_bank(cfg(self.url), "RIB", kind="pay", date_from=day, date_to=day)
+        self.assertEqual(r["rows"], 1)
+        self.assertIn("→", r["range"])
+        a = (d.date.today() - d.timedelta(days=9)).isoformat()
+        b = (d.date.today() - d.timedelta(days=5)).isoformat()
+        self.assertEqual(core.pull_bank(cfg(self.url), "SAB", kind="pay", date_from=a, date_to=b)["rows"], 5)
+        self.assertEqual(core.pull_bank(cfg(self.url), "SAB", kind="pay", date_from=b)["rows"], 6)     # من تاريخ فقط
+
+    def test_activity_date_range_uses_company_timezone(self):
+        import datetime as d
+        day = (d.date.today() - d.timedelta(days=3)).isoformat()
+        r = core.pull_bank(cfg(self.url), "RIB", kind="act", date_from=day, date_to=day, tz="Asia/Riyadh")
+        self.assertEqual(r["rows"], 1)
+        conds = self.fake.last_domain[1:]
+        self.assertTrue(conds[0][2].endswith("21:00:00"))          # 00:00 بتوقيت الرياض = 21:00 UTC اليوم اللي قبله
+
+    def test_range_validation(self):
+        with self.assertRaises(core.OdooError):
+            core.pull_bank(cfg(self.url), "RIB", kind="pay", date_from="2026-12-10", date_to="2026-12-01")
+
+    def test_template_name_case_insensitive(self):
+        r = core.pull_bank(cfg(self.url), "RIB", kind="pay", template="rib", days=2)
+        self.assertEqual(r["rows"], 3)
+
+    def test_custom_range_cache_keeps_only_latest(self):
+        def pull(odoo, bank, **kw):
+            return {"rows": 1, "seconds": 0, "updated": "x", "range": "r"}
+        h = core.Hub(pull_fn=pull)
+        for rg in ("a..b", "c..d"):
+            k = ("RIB", 0, "pay", rg)
+            h.start(k, {}, "s", "u", date_from="2026-01-01")
+            end = time.time() + 5
+            while h.running(k) and time.time() < end:
+                time.sleep(0.02)
+        self.assertIsNone(h.entry(("RIB", 0, "pay", "a..b")))
+        self.assertIsNotNone(h.entry(("RIB", 0, "pay", "c..d")))
+
     def test_diagnose(self):
         d = core.diagnose(cfg(self.url), ["RIB", "SAB"])
         self.assertEqual({t["name"]: t["records"] for t in d["types"]}, {"RIB": 20, "SAB": 7})

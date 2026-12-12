@@ -2084,7 +2084,7 @@ function odooPanel(){
  const E=window.__ODOO__;if(!E)return'';
  const t=window.__ODT||QX.tab,s=(E.sets||{})[t]||{};
  let chip;
- if(s.rows!=null&&s.updated)chip=`${esc(E.bankName)} · ${esc(s.ar||'')} · آخر تحديث ${esc(s.updated)} · ${fmt(s.rows)} صف${s.stale?' · ⚠️ قديمة':''}${s.state==='running'?' · ⏳ تحديث شغال':''}`;
+ if(s.rows!=null&&s.updated)chip=`${esc(E.bankName)} · ${esc(s.ar||'')} · آخر تحديث ${esc(s.updated)} · ${fmt(s.rows)} صف${s.range?' · 📅 '+esc(s.range):''}${s.stale?' · ⚠️ قديمة':''}${s.state==='running'?' · ⏳ تحديث شغال':''}`;
  else if(s.state==='running')chip='⏳ جاري السحب من Odoo… ('+fmt(s.done||0)+(s.total?' / '+fmt(s.total):'')+') — اضغط 🔃 لعرض الجديد لما يخلص';
  else if(s.state==='error')chip='❌ تعذّر السحب: '+(s.error||'');
  else chip='لا توجد بيانات من Odoo بعد';

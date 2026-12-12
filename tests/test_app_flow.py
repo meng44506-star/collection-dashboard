@@ -27,7 +27,7 @@ class Rerun(Exception):
     pass
 
 
-def make_st(secrets, session, clicks=(), form_ok=False, form_vals=None):
+def make_st(secrets, session, clicks=(), form_ok=False, form_vals=None, range_dates=None):
     st = MagicMock(name="st")
     st.secrets = secrets
     st.session_state = session
@@ -43,7 +43,8 @@ def make_st(secrets, session, clicks=(), form_ok=False, form_vals=None):
     vals = form_vals or {}
     st.text_input.side_effect = lambda label, **k: vals.get(label, "")
     st.multiselect.return_value = []
-    st.checkbox.return_value = False
+    st.checkbox.side_effect = lambda label, **k: bool(range_dates) and label.startswith("📅")
+    st.date_input.side_effect = lambda label, **k: (range_dates or {}).get(label)
     components = MagicMock()
 
     class Mod(types.ModuleType):
@@ -167,6 +168,30 @@ def test_interval_mode_shows_stale_data_while_refreshing():
     core.Hub = lambda: hub2
     out, st, comp = run({"users": users(), "odoo": ODOO}, {"user": "boss", "login_at": time.time()})
     assert not dash(comp)
+
+
+def test_date_range_creates_separate_keys_and_waits():
+    import time
+    seen = []
+
+    def pull(odoo, bank, **kw):
+        seen.append((kw.get("kind"), kw.get("date_from"), kw.get("date_to")))
+        time.sleep(0.4)
+        return {"rows": 1, "seconds": 0, "updated": "x", "columns": 1, "all_columns": 1, "b64": "QQ==", "warnings": [], "range": "r"}
+    hub = RealHub(pull_fn=pull)
+    core.Hub = lambda: hub
+    seeded = seeded_hub.__wrapped__ if hasattr(seeded_hub, "__wrapped__") else None
+    slot = core.refresh_slot(dt.datetime.now(core.TZ), "06:00", core.TZ)
+    hub.data[("RIB", 0, "pf")] = {"slot": slot, "result": {"b64": "QUJD", "rows": 5, "records": 5, "columns": 3, "all_columns": 4,
+                                                         "updated": "t", "seconds": 1, "warnings": [], "limit": 0}}
+    sess = {"user": "boss", "login_at": time.time()}
+    d1, d2 = dt.date(2026, 11, 1), dt.date(2026, 11, 15)
+    out, st, comp = run({"users": users(), "odoo": ODOO}, sess, range_dates={"من تاريخ": d1, "إلى تاريخ": d2})
+    time.sleep(0.8)
+    rng_keys = [k for k in list(hub.data) + list(hub.jobs) if len(k) > 3]
+    assert rng_keys and all(k[3] == "2026-11-01..2026-11-15" for k in rng_keys)
+    assert ("pay", "2026-11-01", "2026-11-15") in seen and ("act", "2026-11-01", "2026-11-15") in seen
+    assert not any(s[0] == "pf" and s[1] for s in seen)                   # المحفظة مش بتتأثر بالفترة
 
 
 def test_expired_and_disabled_sessions():

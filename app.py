@@ -63,7 +63,9 @@ def app_cfg():
     for b, v in (secret("type_ids", {}) or {}).items():
         if isinstance(v, list) and v:
             tids[str(b)] = [int(x) for x in v]
+    tpl = {str(k): str(v) for k, v in (secret("templates", {}) or {}).items() if isinstance(v, str) and v.strip()}
     return {
+        "templates": tpl,
         "refresh_time": rt if core.valid_hhmm(rt) else "06:00",
         "refresh_minutes": _int(a.get("refresh_minutes"), 0),          # 0 = مرة يومياً، غير كده = كل N دقيقة
         "banks": [str(b) for b in a.get("banks", ["RIB", "SAB"])],
@@ -125,7 +127,8 @@ def user_block_form(prefix, all_banks):
 
 
 def wait_page(key, bank):
-    st.markdown("### ⏳ جاري تحديث بيانات %s من Odoo" % BN.get(bank, bank))
+    kind = key[2] if len(key) > 2 else "pf"
+    st.markdown("### ⏳ جاري سحب %s — %s من Odoo" % (core.KINDS[kind]["ar"], BN.get(bank, bank)))
     st.caption("ممكن ياخد دقايق حسب حجم البيانات. ممكن تسيب الصفحة مفتوحة وهتتحمّل لوحدها.")
     bar, txt = st.progress(0.0), st.empty()
     while HUB.running(key):
@@ -134,7 +137,6 @@ def wait_page(key, bank):
         bar.progress(min(1.0, done / total) if total else 0.0)
         txt.caption("تم سحب %s من %s" % (format(done, ","), format(total, ",") if total else "…"))
         time.sleep(1.5)
-    st.session_state.pop("waiting", None)
     st.rerun()
 
 
@@ -248,7 +250,7 @@ if admin and view != V_DASH:
         if st.button("▶️ تشغيل التشخيص"):
             try:
                 with st.spinner("جاري الفحص… (بيقرا من Odoo من غير سحب بيانات)"):
-                    st.session_state["diag"] = core.diagnose(odoo, C["banks"], C["type_ids"])
+                    st.session_state["diag"] = core.diagnose(odoo, C["banks"], C["type_ids"], templates_cfg=C["templates"])
             except core.OdooError as e:
                 st.error(str(e))
         d = st.session_state.get("diag")
@@ -259,7 +261,11 @@ if admin and view != V_DASH:
             st.dataframe([{"البنك": b["bank"], "طريقة الربط": b["source"], "IDs المستخدمة": ", ".join(map(str, b["ids"])) or "❌ لا يوجد",
                            "الأنواع المطابقة": " | ".join(b["names"]) or "—", "عدد سجلات المحفظة": b["records"],
                            "قالب المحفظة": b["pf"], "قالب السدادات": b["pay"], "قالب النشاط": b["act"]} for b in d["banks"]], hide_index=True)
-            st.info("لو بنك بيسحب بيانات بنك تاني: شوف الجدول الأول، وحدد الـ ID الصحيح لنوع المحفظة، وحطه في Secrets تحت "
+            st.subheader("قوالب التصدير الموجودة في Odoo لكل نوع بيانات")
+            for t in d.get("templates", []):
+                st.markdown("**%s** (`%s`): %s" % (t["ar"], t["model"], " ، ".join("%s (%d حقل)" % (x["name"], x["fields"]) for x in t["templates"]) or "❌ لا توجد قوالب"))
+            st.info("لو اسم قالب مختلف عن اسم البنك: حدده في Secrets تحت [templates] مثلاً  pay_RIB = \"اسم القالب\"  أو  act_SAB = \"اسم القالب\" .\n\n"
+                    "لو بنك بيسحب بيانات بنك تاني: شوف الجدول الأول، وحدد الـ ID الصحيح لنوع المحفظة، وحطه في Secrets تحت "
                     "[type_ids] مثلاً:  SAB = [7]")
     else:
         st.header("📜 سجل النشاط")
@@ -277,9 +283,23 @@ if not banks:
 with st.sidebar:
     bank = st.radio("البنك", banks, format_func=lambda b: BN.get(b, b))
     limit = int(st.number_input("🧪 وضع تجربة: عدد الصفوف (0 = كل البيانات)", min_value=0, value=0, step=1000)) if admin else 0
+    st.divider()
+    rng_from = rng_to = None
+    if st.checkbox("📅 فلترة السدادات والنشاط بفترة محددة", value=False):
+        _today = dt.datetime.now(C["tz"]).date()
+        _f = st.date_input("من تاريخ", value=_today - dt.timedelta(days=30))
+        _t = st.date_input("إلى تاريخ", value=_today)
+        if _f > _t:
+            st.error("تاريخ البداية بعد تاريخ النهاية.")
+        else:
+            rng_from, rng_to = _f, _t
+            st.caption("السدادات حسب Date of Receipt، والنشاط حسب Created on. المحفظة مش بتتأثر بالفترة.")
+            if (_t - _f).days > 92:
+                st.warning("فترة طويلة (أكتر من 3 شهور) — سحب النشاط ممكن ياخد وقت كبير.")
+RNG = "%s..%s" % (rng_from.isoformat(), rng_to.isoformat()) if rng_from and rng_to else ""
 
 KS = C["kinds"]
-keys = {k: (bank, limit, k) for k in KS}
+keys = {k: ((bank, limit, k) if (k == "pf" or not RNG) else (bank, limit, k, RNG)) for k in KS}
 pkey = keys["pf"]
 _now = dt.datetime.now(C["tz"])
 INTERVAL = C["refresh_minutes"]
@@ -287,8 +307,10 @@ slot = core.interval_slot(_now, INTERVAL, C["tz"]) if INTERVAL else core.refresh
 
 
 def start_kind(k, who, trigger):
+    ranged = bool(RNG and k != "pf")
     HUB.start(keys[k], odoo, slot, who, prune=C["prune"], trigger=trigger, days=C["days"][k],
-              type_ids=C["type_ids"].get(bank), tz=C["odoo_tz"])
+              type_ids=C["type_ids"].get(bank), tz=C["odoo_tz"], template=C["templates"].get("%s_%s" % (k, bank)),
+              date_from=rng_from.isoformat() if ranged else None, date_to=rng_to.isoformat() if ranged else None)
 
 
 can_refresh = bool(me.get("can_refresh", True)) or admin
@@ -296,19 +318,25 @@ with st.sidebar:
     if can_refresh and st.button("🔄 تحديث الآن من Odoo"):
         if HUB.running(pkey):
             st.info("فيه تحديث شغال بالفعل.")
-            st.session_state["waiting"] = pkey
+            st.session_state["waiting"] = [pkey]
         elif HUB.cooldown_left(pkey):
             st.warning("استنى %d ثانية قبل تحديث تاني." % HUB.cooldown_left(pkey))
         else:
             for k in KS:
                 if not HUB.running(keys[k]):
                     start_kind(k, me_name, "manual")
-            st.session_state["waiting"] = pkey
+            st.session_state["waiting"] = [pkey]
     st.button("🔃 عرض آخر بيانات جاهزة")           # أي ضغطة = إعادة تحميل اللوحة بآخر ما اتسحب
     st.caption("تحديث تلقائي كل %d دقيقة" % INTERVAL if INTERVAL else "تحديث تلقائي يومياً بعد %s (توقيت الرياض)" % C["refresh_time"])
 
 entry = HUB.entry(pkey)
 fresh = bool(entry and entry["slot"] == slot)
+
+# لو المستخدم غيّر الفترة: نستنى سحب السدادات/النشاط للفترة الجديدة بدل ما نعرض لوحة فاضية
+if st.session_state.get("rng_seen") != RNG:
+    st.session_state["rng_seen"] = RNG
+    if RNG:
+        st.session_state["waiting"] = [keys[k] for k in KS if k != "pf"]
 
 # تحديث تلقائي لأي نوع بيانات مش من الدورة الحالية
 for k in KS:
@@ -319,9 +347,12 @@ for k in KS:
 running = HUB.running(pkey)
 # مع التحديث كل N دقيقة: لو فيه بيانات (أقدم بدقايق) نعرضها ونحدّث في الخلفية بدل ما نخلّي المستخدم يستنى
 stale_ok = bool(INTERVAL and entry)
-if running and ((not fresh and not stale_ok) or st.session_state.get("waiting") == pkey):
-    wait_page(pkey, bank)             # بيعمل st.rerun() لما يخلص
-if not running:
+waiting = [k for k in (st.session_state.get("waiting") or []) if HUB.running(k)]
+if waiting:
+    wait_page(waiting[0], bank)       # بيعمل st.rerun() لما يخلص
+elif running and not fresh and not stale_ok:
+    wait_page(pkey, bank)
+if not waiting:
     st.session_state.pop("waiting", None)
 
 job = HUB.job(pkey)
@@ -351,7 +382,7 @@ def build_sets():
         if e:
             r = e["result"]
             d.update(b64=r["b64"], rows=r["rows"], updated=r["updated"], stale=e["slot"] != slot,
-                     warnings=r.get("warnings", []), days=r.get("days", 0))
+                     warnings=r.get("warnings", []), days=r.get("days", 0), range=r.get("range", ""))
         sets[TAB[k]] = d
     return sets
 
@@ -363,7 +394,8 @@ with st.sidebar:
         s = sets[TAB[k]]
         if s.get("rows") is not None:
             icon = "⚠️" if s.get("stale") else "✅"
-            line = "%s %s: %s صف · %s" % (icon, s["ar"], format(s["rows"], ","), s["updated"])
+            line = "%s %s: %s صف · %s%s" % (icon, s["ar"], format(s["rows"], ","), s["updated"],
+                                            (" · 📅 " + s["range"]) if s.get("range") else "")
         elif s["state"] == "running":
             line = "⏳ %s: جاري السحب…" % s["ar"]
         else:
