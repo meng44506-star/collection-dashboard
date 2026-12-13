@@ -24,6 +24,7 @@ import traceback
 import xmlrpc.client
 from collections import deque
 
+APP_VERSION = 8   # بيزيد مع كل تحديث؛ app.py بيتأكد إن core.py من نفس الإصدار
 MODEL = "crm.lead"                 # المطالبات / المحفظة
 TYPE_MODEL = "res.lead.type"       # Portfolio Type
 TYPE_FIELD = "lead_type_id"
@@ -480,6 +481,7 @@ def pull_bank(odoo, bank, limit=0, prune=True, progress=None, client=None, timeo
         raise OdooError("البيانات ناقصة: اتسحب %d صف من %d سجل. السحب اتلغى عشان ما تظهرش أرقام ناقصة." % (n, total))
     return {"b64": base64.b64encode(buf.getvalue()).decode("ascii"), "rows": n, "records": total,
             "columns": len(cols), "all_columns": len(headers), "kind": kind, "days": int(days or 0), "range": rng,
+            "template": template or bank,
             "updated": dt.datetime.now(TZ).strftime("%Y-%m-%d %H:%M"),
             "seconds": round(time.time() - t0, 1), "warnings": warns, "limit": int(limit or 0)}
 
@@ -523,6 +525,22 @@ def diagnose(odoo, banks, type_ids_cfg=None, timeout=60, templates_cfg=None):
         tpls.append({"kind": k, "model": spec["model"], "ar": spec["ar"],
                      "templates": [{"name": a["name"], "fields": len(a["export_fields"])} for a in av]})
     return {"types": trows, "banks": banks_info, "templates": tpls}
+
+
+def list_templates(odoo, timeout=60):
+    """كل قوالب التصدير الموجودة على موديلات المحفظة والسدادات والنشاط (للاختيار من الواجهة)."""
+    cl = OdooClient(odoo, timeout=timeout)
+    cl.authenticate()
+    out = {}
+    for k, spec in KINDS.items():
+        av = cl.call("ir.exports", "search_read", [[("resource", "=", spec["model"])]],
+                     {"fields": ["name", "export_fields"], "order": "name", "limit": 300})
+        best = {}
+        for a in av:
+            n = a["name"]
+            best[n] = max(best.get(n, 0), len(a["export_fields"]))
+        out[k] = [{"name": n, "fields": f} for n, f in sorted(best.items(), key=lambda x: x[0].lower())]
+    return out
 
 
 def preflight(odoo, banks, timeout=60):
@@ -644,8 +662,9 @@ class Hub:
                                  date_from=date_from, date_to=date_to)
             with self.lock:
                 self.data[key] = {"slot": slot, "result": res}
-                if len(key) > 3 and key[3]:   # فترة مخصصة: نحتفظ بآخر فترة بس لكل بنك/نوع
-                    for k in [k for k in self.data if k[:3] == key[:3] and len(k) > 3 and k[3] and k != key]:
+                custom = lambda k: bool((len(k) > 3 and k[3]) or (len(k) > 4 and k[4]))
+                if custom(key):   # فترة أو قالب مخصص: نحتفظ بآخر اختيار بس لكل بنك/نوع
+                    for k in [k for k in self.data if k[:3] == key[:3] and custom(k) and k != key]:
                         self.data.pop(k, None)
                 if limit:   # عينة التجربة: نحتفظ بواحدة بس لكل بنك
                     for k in [k for k in self.data if k[0] == bank and k[1] and k != key and k[2:] == key[2:]]:

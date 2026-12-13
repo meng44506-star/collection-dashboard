@@ -4,6 +4,7 @@ import datetime as dt
 import os
 import runpy
 import sys
+import time
 import types
 from unittest.mock import MagicMock
 
@@ -14,11 +15,6 @@ RealHub = core.Hub
 core.RETRY_DELAY = 0
 
 
-def dash(comp):
-    """هل اتعرضت لوحة البيانات فعلاً (مش شاشة الدخول)؟"""
-    return any('__ODOO__' in str(c[0][0]) for c in comp.html.call_args_list)
-
-
 class Stop(Exception):
     pass
 
@@ -27,7 +23,7 @@ class Rerun(Exception):
     pass
 
 
-def make_st(secrets, session, clicks=(), form_ok=False, form_vals=None, range_dates=None):
+def make_st(secrets, session, form_ok=False, form_vals=None, cmd=None, calls=None):
     st = MagicMock(name="st")
     st.secrets = secrets
     st.session_state = session
@@ -37,23 +33,29 @@ def make_st(secrets, session, clicks=(), form_ok=False, form_vals=None, range_da
     st.cache_data = lambda *a, **k: (lambda f: f) if not (a and callable(a[0])) else a[0]
     st.radio.side_effect = lambda label, options, **k: options[0] if not session.get("_pick") else session["_pick"].get(label, options[0])
     st.number_input.return_value = 0
-    st.button.side_effect = lambda label, *a, **k: label in clicks
+    st.button.side_effect = lambda label, *a, **k: False
     st.columns.side_effect = lambda spec, **k: [MagicMock() for _ in (range(spec) if isinstance(spec, int) else spec)]
     st.form_submit_button.return_value = form_ok
     vals = form_vals or {}
     st.text_input.side_effect = lambda label, **k: vals.get(label, "")
     st.multiselect.return_value = []
-    st.checkbox.side_effect = lambda label, **k: bool(range_dates) and label.startswith("📅")
-    st.date_input.side_effect = lambda label, **k: (range_dates or {}).get(label)
+    st.checkbox.return_value = False
     components = MagicMock()
+    calls = calls if calls is not None else []
+
+    def fake_component(**kw):
+        calls.append(kw)
+        return cmd
+
+    components.declare_component.return_value = fake_component
+    components.calls = calls
 
     class Mod(types.ModuleType):
         def __getattr__(self, n):
             if n == "components":
                 return types.SimpleNamespace(v1=components)
             return getattr(st, n)
-    mod = Mod("streamlit")
-    return st, mod, components
+    return st, Mod("streamlit"), components
 
 
 def run(secrets, session, **kw):
@@ -71,25 +73,46 @@ def run(secrets, session, **kw):
     return out, st, comp
 
 
+def dash(comp):
+    return bool(comp.calls)
+
+
+def payload(comp):
+    return comp.calls[-1]["payload"]
+
+
 def users():
     return {
         "boss": dict(core.hash_pw("BossPassword123"), banks=["*"], admin=True, can_refresh=True),
         "sup": dict(core.hash_pw("SupPassword1234"), banks=["SAB"], admin=False, can_refresh=False),
+        "sup2": dict(core.hash_pw("SupPassword5678"), banks=["RIB", "SAB"], admin=False, can_refresh=True),
     }
 
 
 ODOO = {"url": "http://127.0.0.1:1", "db": "d", "login": "l", "api_key": "KEY"}
+SEC = lambda **extra: dict({"users": users(), "odoo": ODOO}, **extra)       # noqa: E731
 
 
-def seeded_hub(banks=("RIB", "SAB")):
-    hub = RealHub()
-    tz = core.TZ
-    slot = core.refresh_slot(dt.datetime.now(tz), "06:00", tz)
+def result(updated="2026-12-11 06:10"):
+    return {"b64": "QUJD", "rows": 5, "records": 5, "columns": 3, "all_columns": 4, "updated": updated, "seconds": 1,
+            "warnings": [], "limit": 0, "range": "", "template": "RIB"}
+
+
+def now_slot():
+    return core.refresh_slot(dt.datetime.now(core.TZ), "06:00", core.TZ)
+
+
+def seeded_hub(banks=("RIB", "SAB"), kinds=("pf",)):
+    hub = RealHub(pull_fn=lambda *a, **k: result())
     for b in banks:
-        hub.data[(b, 0, "pf")] = {"slot": slot, "result": {"b64": "QUJD", "rows": 5, "records": 5, "columns": 3, "all_columns": 4,
-                                                   "updated": "2026-12-11 06:10", "seconds": 1, "warnings": ["w"], "limit": 0}}
+        for k in kinds:
+            hub.data[(b, 0, k)] = {"slot": now_slot(), "result": result()}
     core.Hub = lambda: hub
     return hub
+
+
+def sess(user="boss", **extra):
+    return dict({"user": user, "login_at": time.time()}, **extra)
 
 
 def test_first_run():
@@ -99,124 +122,170 @@ def test_first_run():
 
 def test_login_page_and_bad_password():
     seeded_hub()
-    out, st, comp = run({"users": users(), "odoo": ODOO}, {})
+    out, st, comp = run(SEC(), {})
     assert out == "stop" and not dash(comp)
-    st2_vals = {"اسم المستخدم": "boss", "كلمة المرور": "wrong"}
-    out, st, comp = run({"users": users(), "odoo": ODOO}, {}, form_ok=True, form_vals=st2_vals)
+    assert any("إجادة" in str(c) for c in comp.html.call_args_list)                  # شاشة الدخول المتحركة اتعرضت
+    out, st, comp = run(SEC(), {}, form_ok=True, form_vals={"اسم المستخدم": "boss", "كلمة المرور": "wrong"})
     assert out == "stop" and st.error.called and not dash(comp)
 
 
 def test_good_login_sets_session():
     seeded_hub()
-    sess = {}
-    out, st, comp = run({"users": users(), "odoo": ODOO}, sess, form_ok=True,
-                        form_vals={"اسم المستخدم": "BOSS", "كلمة المرور": "BossPassword123"})
-    assert out == "rerun" and sess["user"] == "boss"
+    s = {}
+    out, st, comp = run(SEC(), s, form_ok=True, form_vals={"اسم المستخدم": "BOSS", "كلمة المرور": "BossPassword123"})
+    assert out == "rerun" and s["user"] == "boss"
 
 
-def test_supervisor_sees_only_allowed_bank():
-    hub = seeded_hub()
-    sess = {"user": "sup", "login_at": 1e12}
-    import time
-    sess["login_at"] = time.time()
-    out, st, comp = run({"users": users(), "odoo": ODOO}, sess)
-    assert out == "done" and dash(comp)
-    html = [c[0][0] for c in comp.html.call_args_list if "__ODOO__" in str(c[0][0])][-1]
-    assert '"bank": "SAB"' in html and "2082000" not in html
-    banks_offered = [c for c in st.radio.call_args_list if c[0][0] == "البنك"][0][0][1]
-    assert banks_offered == ["SAB"]
-    assert not any(c[0][0].startswith("🔄") for c in st.button.call_args_list)       # مفيش زر تحديث للمشرف ده
-
-
-def test_admin_gets_refresh_and_admin_views():
+def test_supervisor_payload_is_limited():
     seeded_hub()
-    import time
-    sess = {"user": "boss", "login_at": time.time()}
-    out, st, comp = run({"users": users(), "odoo": ODOO}, sess)
-    assert out == "done"
-    assert any(c[0][0].startswith("🔄") for c in st.button.call_args_list)
-    assert len([c for c in st.radio.call_args_list if c[0][0] == "القسم"][0][0][1]) == 5
+    out, st, comp = run(SEC(), sess("sup"))
+    p = payload(comp)
+    assert out == "done" and p["banks"] == ["SAB"] and p["isAdmin"] is False and p["canRefresh"] is False
+    assert "2082000" not in str(p)
+    assert not any(c[0][0] == "القسم" for c in st.radio.call_args_list)           # مفيش أقسام إدارة
+
+
+def test_admin_has_admin_sections():
+    seeded_hub()
+    s = sess("boss")
+    out, st, comp = run(SEC(), s)
+    p = payload(comp)
+    assert out == "done" and p["isAdmin"] is True and p["banks"] == ["RIB", "SAB"]
+    opts = [c for c in st.radio.call_args_list if c[0][0] == "القسم"][0][0][1]
+    assert len(opts) == 5
     for v in (1, 2, 3, 4):
-        sess["_pick"] = {"القسم": [c for c in st.radio.call_args_list if c[0][0] == "القسم"][0][0][1][v]}
-        out, st, comp = run({"users": users(), "odoo": ODOO}, sess)
-        assert out == "stop" and not dash(comp)
+        s["_pick"] = {"القسم": opts[v]}
+        calls = []
+        out, st2, comp2 = run(SEC(), s, calls=calls)
+        assert out == "stop" and not calls
 
 
-def test_supervisor_cannot_open_admin_views():
-    seeded_hub()
-    import time
-    sess = {"user": "sup", "login_at": time.time(), "_pick": {"القسم": "👥 إدارة المستخدمين"}}
-    out, st, comp = run({"users": users(), "odoo": ODOO}, sess)
-    assert out == "done"            # القسم مش موجود أصلاً للمشرف، فبيفتح اللوحة العادية
-    assert not any(c[0][0] == "القسم" for c in st.radio.call_args_list)
-
-
-def test_interval_mode_shows_stale_data_while_refreshing():
-    import time
-    hub = RealHub(pull_fn=lambda *a, **k: time.sleep(1.5) or {"rows": 1, "seconds": 0, "updated": "x", "columns": 1,
-                                                          "all_columns": 1, "b64": "QQ==", "warnings": []})
-    hub.data[("RIB", 0, "pf")] = {"slot": "2000-01-01 00:00", "result": {"b64": "QUJD", "rows": 5, "records": 5, "columns": 3, "all_columns": 4,
-                                                                 "updated": "old", "seconds": 1, "warnings": [], "limit": 0}}
-    core.Hub = lambda: hub
-    sess = {"user": "boss", "login_at": time.time()}
-    out, st, comp = run({"users": users(), "odoo": ODOO, "app": {"refresh_minutes": 15}}, sess)
-    assert out == "done" and dash(comp)                       # بيعرض القديم فوراً
-    assert hub.running(("RIB", 0, "pf"))                                  # والتحديث شغال في الخلفية
-    # لو النظام يومي (من غير refresh_minutes) والبيانات قديمة -> صفحة انتظار مش بيانات
-    hub2 = RealHub(pull_fn=lambda *a, **k: time.sleep(1.5) or {})
-    hub2.data[("RIB", 0, "pf")] = hub.data[("RIB", 0, "pf")]
-    core.Hub = lambda: hub2
-    out, st, comp = run({"users": users(), "odoo": ODOO}, {"user": "boss", "login_at": time.time()})
-    assert not dash(comp)
-
-
-def test_date_range_creates_separate_keys_and_waits():
-    import time
+def test_pull_command_starts_jobs_once():
     seen = []
 
     def pull(odoo, bank, **kw):
-        seen.append((kw.get("kind"), kw.get("date_from"), kw.get("date_to")))
-        time.sleep(0.4)
-        return {"rows": 1, "seconds": 0, "updated": "x", "columns": 1, "all_columns": 1, "b64": "QQ==", "warnings": [], "range": "r"}
+        seen.append((bank, kw.get("kind"), kw.get("template"), kw.get("date_from"), kw.get("date_to")))
+        return result()
     hub = RealHub(pull_fn=pull)
     core.Hub = lambda: hub
-    seeded = seeded_hub.__wrapped__ if hasattr(seeded_hub, "__wrapped__") else None
-    slot = core.refresh_slot(dt.datetime.now(core.TZ), "06:00", core.TZ)
-    hub.data[("RIB", 0, "pf")] = {"slot": slot, "result": {"b64": "QUJD", "rows": 5, "records": 5, "columns": 3, "all_columns": 4,
-                                                         "updated": "t", "seconds": 1, "warnings": [], "limit": 0}}
-    sess = {"user": "boss", "login_at": time.time()}
-    d1, d2 = dt.date(2026, 11, 1), dt.date(2026, 11, 15)
-    out, st, comp = run({"users": users(), "odoo": ODOO}, sess, range_dates={"من تاريخ": d1, "إلى تاريخ": d2})
-    time.sleep(0.8)
-    rng_keys = [k for k in list(hub.data) + list(hub.jobs) if len(k) > 3]
-    assert rng_keys and all(k[3] == "2026-11-01..2026-11-15" for k in rng_keys)
-    assert ("pay", "2026-11-01", "2026-11-15") in seen and ("act", "2026-11-01", "2026-11-15") in seen
-    assert not any(s[0] == "pf" and s[1] for s in seen)                   # المحفظة مش بتتأثر بالفترة
+    s = sess("boss")
+    cmd = {"id": "1", "type": "pull", "bank": "RIB", "kinds": ["pf", "pay", "act"]}
+    out, st, comp = run(SEC(), s, cmd=cmd)
+    assert out == "rerun"                                       # اتبدأ سحب -> إعادة رسم
+    time.sleep(0.5)
+    n = len(seen)
+    assert {k for _, k, *_ in seen} == {"pf", "pay", "act"}
+    out, st, comp = run(SEC(), s, cmd=cmd)                      # نفس الأمر ما يتنفذش تاني
+    assert len(seen) == n
+    sets = payload(comp)["sets"]["RIB"]
+    assert set(sets) == {"pf", "pay", "act"} and sets["pay"]["rows"] == 5 and "b64" in sets["pay"]
+
+
+def test_payload_sends_data_once_then_on_demand():
+    hub = seeded_hub(kinds=("pf",))
+    s = sess("boss", sel={"RIB|pf": {"tpl": None, "from": None, "to": None}})
+    out, st, comp = run(SEC(), s)
+    assert "b64" in payload(comp)["sets"]["RIB"]["pf"]
+    out, st, comp = run(SEC(), s)
+    assert "b64" not in payload(comp)["sets"]["RIB"]["pf"]                 # ما اتبعتتش تاني
+    out, st, comp = run(SEC(), s, cmd={"id": "n1", "type": "need", "bank": "RIB", "kind": "pf"})
+    assert out == "rerun"
+    out, st, comp = run(SEC(), s, cmd={"id": "n1", "type": "need", "bank": "RIB", "kind": "pf"})
+    assert "b64" in payload(comp)["sets"]["RIB"]["pf"]                     # اتبعتت تاني بعد الطلب
+
+
+def test_unauthorized_bank_is_ignored():
+    seen = []
+    hub = RealHub(pull_fn=lambda *a, **k: seen.append(a) or result())
+    core.Hub = lambda: hub
+    s = sess("sup")
+    out, st, comp = run(SEC(), s, cmd={"id": "x", "type": "pull", "bank": "RIB", "kinds": ["pf"]})
+    time.sleep(0.2)
+    assert not seen and not s.get("sel")
+
+
+def test_read_only_user_cannot_pick_template_or_force():
+    seen = []
+
+    def pull(odoo, bank, **kw):
+        seen.append((kw.get("kind"), kw.get("template")))
+        return result()
+    hub = RealHub(pull_fn=pull)
+    core.Hub = lambda: hub
+    s = sess("sup")
+    cmd = {"id": "a", "type": "pull", "bank": "SAB", "kinds": ["pay"], "force": True,
+           "sel": {"pay": {"template": "Hacked", "from": "2026-01-01", "to": "2026-01-31"}}}
+    run(SEC(), s, cmd=cmd)
+    time.sleep(0.4)
+    assert s["sel"]["SAB|pay"] == {"tpl": None, "from": None, "to": None}
+    assert all(t != "Hacked" for _, t in seen)
+
+
+def test_admin_template_and_range_selection():
+    seen = []
+
+    def pull(odoo, bank, **kw):
+        seen.append((bank, kw.get("kind"), kw.get("template"), kw.get("date_from"), kw.get("date_to")))
+        return result()
+    hub = RealHub(pull_fn=pull)
+    core.Hub = lambda: hub
+    s = sess("boss")
+    cmd = {"id": "b", "type": "pull", "bank": "RIB", "kinds": ["pay"], "force": True,
+           "sel": {"pay": {"template": "payment RiB", "from": "2026-11-01", "to": "2026-11-15"}}}
+    run(SEC(), s, cmd=cmd)
+    time.sleep(0.4)
+    assert ("RIB", "pay", "payment RiB", "2026-11-01", "2026-11-15") in seen
+    assert ("RIB", 0, "pay", "2026-11-01..2026-11-15", "payment RiB") in hub.data
+    # فترة غلط (بداية بعد نهاية) بتتشال
+    cmd2 = {"id": "c", "type": "pull", "bank": "RIB", "kinds": ["act"], "force": True,
+            "sel": {"act": {"template": None, "from": "2026-12-10", "to": "2026-12-01"}}}
+    run(SEC(), s, cmd=cmd2)
+    assert s["sel"]["RIB|act"]["from"] is None
+
+
+def test_portfolio_ignores_date_range():
+    hub = RealHub(pull_fn=lambda *a, **k: result())
+    core.Hub = lambda: hub
+    s = sess("boss")
+    run(SEC(), s, cmd={"id": "d", "type": "pull", "bank": "RIB", "kinds": ["pf"], "force": True,
+                       "sel": {"pf": {"from": "2026-01-01", "to": "2026-02-01"}}})
+    assert s["sel"]["RIB|pf"]["from"] is None
+
+
+def test_templates_command_admin_only():
+    core.list_templates = lambda odoo, **k: {"pf": [{"name": "RIB", "fields": 9}], "pay": [{"name": "payment RiB", "fields": 7}], "act": []}
+    seeded_hub()
+    s = sess("boss")
+    run(SEC(), s, cmd={"id": "t", "type": "templates"})
+    out, st, comp = run(SEC(), s, cmd={"id": "t", "type": "templates"})
+    assert payload(comp)["templates"]["pay"][0]["name"] == "payment RiB"
+    s2 = sess("sup2")
+    run(SEC(), s2, cmd={"id": "t", "type": "templates"})
+    out, st, comp = run(SEC(), s2, cmd={"id": "t", "type": "templates"})
+    assert payload(comp)["templates"] is None
+
+
+def test_stale_data_is_flagged_and_refreshed():
+    seen = []
+    hub = RealHub(pull_fn=lambda *a, **k: (seen.append(1), time.sleep(0.2), result())[2])
+    hub.data[("RIB", 0, "pf")] = {"slot": "2000-01-01 00:00", "result": result("old")}
+    core.Hub = lambda: hub
+    s = sess("boss", sel={"RIB|pf": {"tpl": None, "from": None, "to": None}})
+    out, st, comp = run(SEC(app={"refresh_minutes": 15}), s)
+    m = payload(comp)["sets"]["RIB"]["pf"]
+    assert m["stale"] is True and m["updated"] == "old"               # القديم بيتعرض فوراً بتحذير
+    time.sleep(0.5)
+    assert seen                                                       # والتحديث اتبدأ في الخلفية
 
 
 def test_expired_and_disabled_sessions():
     seeded_hub()
-    out, st, comp = run({"users": users(), "odoo": ODOO}, {"user": "boss", "login_at": 0})
+    out, st, comp = run(SEC(), {"user": "boss", "login_at": 0})
     assert out == "stop" and not dash(comp)
     u = users()
     u["boss"]["disabled"] = True
-    import time
-    out, st, comp = run({"users": u, "odoo": ODOO}, {"user": "boss", "login_at": time.time()})
+    out, st, comp = run({"users": u, "odoo": ODOO}, sess("boss"))
     assert out == "stop" and not dash(comp)
-
-
-def test_no_data_and_failed_job_shows_error():
-    hub = RealHub(pull_fn=lambda *a, **k: (_ for _ in ()).throw(core.OdooError("فشل")))
-    core.Hub = lambda: hub
-    import time
-    sess = {"user": "boss", "login_at": time.time()}
-    # أول تشغيل: بيبدأ سحب في الخلفية ويفضل في صفحة الانتظار لحد ما يخلص، بعدها rerun
-    out, st, comp = run({"users": users(), "odoo": ODOO}, sess)
-    assert out in ("rerun", "stop")          # الفشل ممكن يحصل قبل أو بعد صفحة الانتظار
-    time.sleep(0.3)
-    out, st, comp = run({"users": users(), "odoo": ODOO}, sess)
-    assert out == "stop" and st.error.called and not dash(comp)
-    assert "فشل" in str(st.error.call_args_list)
 
 
 if __name__ == "__main__":

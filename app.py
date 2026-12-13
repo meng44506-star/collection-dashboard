@@ -23,6 +23,11 @@ BN = {"RIB": "بنك الرياض (RIB)", "SAB": "بنك ساب (SAB)"}
 TAB = {"pf": "pf", "pay": "pay", "act": "col"}          # نوع البيانات -> تبويب اللوحة
 V_DASH, V_USERS, V_SYS, V_DIAG, V_LOG = "📊 لوحة التحصيل", "👥 إدارة المستخدمين", "🔌 حالة النظام والاتصال", "🔬 تشخيص البنوك", "📜 سجل النشاط"
 
+REQUIRED_VERSION = 8
+if getattr(core, "APP_VERSION", 0) < REQUIRED_VERSION or not hasattr(ui, "LOGIN_CSS"):
+    st.error("⚠️ ملفات التطبيق على GitHub مش متحدّثة مع بعض: ملف core.py (أو ui.py) قديم. "
+             "ارفع كل ملفات النسخة الجديدة (app.py و core.py و ui.py و dashboard.html و logo.png) ثم اعمل Reboot app.")
+    st.stop()
 st.markdown(ui.GLOBAL_CSS, unsafe_allow_html=True)
 LOGO = ui.logo_b64()
 
@@ -92,10 +97,12 @@ def get_hub():
     return core.Hub()
 
 
-@st.cache_data(show_spinner=False)
-def load_html():
-    with open(os.path.join(HERE, "dashboard.html"), encoding="utf-8") as fh:
-        return fh.read()
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_templates(_odoo, nonce):
+    return core.list_templates(_odoo)
+
+
+EJADA = components.declare_component("ejada_dashboard", path=os.path.join(HERE, "component"))
 
 
 HUB = get_hub()
@@ -124,20 +131,6 @@ def user_block_form(prefix, all_banks):
                    "لو المستخدم موجود قبل كده امسح بلوكه القديم واستبدله بالجديد.")
         st.code(blk, language="toml")
         st.caption("كلمة المرور نفسها مش بتتخزن في أي مكان، بس الـ hash بتاعها.")
-
-
-def wait_page(key, bank):
-    kind = key[2] if len(key) > 2 else "pf"
-    st.markdown("### ⏳ جاري سحب %s — %s من Odoo" % (core.KINDS[kind]["ar"], BN.get(bank, bank)))
-    st.caption("ممكن ياخد دقايق حسب حجم البيانات. ممكن تسيب الصفحة مفتوحة وهتتحمّل لوحدها.")
-    bar, txt = st.progress(0.0), st.empty()
-    while HUB.running(key):
-        j = HUB.job(key)
-        done, total = int(j.get("done") or 0), int(j.get("total") or 0)
-        bar.progress(min(1.0, done / total) if total else 0.0)
-        txt.caption("تم سحب %s من %s" % (format(done, ","), format(total, ",") if total else "…"))
-        time.sleep(1.5)
-    st.rerun()
 
 
 # ----------------------------------------------------------------- الإعداد الأول (مفيش مستخدمين)
@@ -207,6 +200,7 @@ odoo = secret("odoo", {}) or {}
 
 # ----------------------------------------------------------------- أقسام المدير
 if admin and view != V_DASH:
+    st.session_state["sent"] = {}
     if view == V_USERS:
         st.header("👥 إدارة المستخدمين")
         st.caption("الصلاحيات محفوظة في Streamlit Secrets وانت بس اللي تقدر تعدّلها. هنا بتولّد البلوك وتلزقه هناك.")
@@ -280,137 +274,143 @@ if not banks:
     st.warning("لا توجد بنوك مسموحة لحسابك. كلّم المدير.")
     st.stop()
 
-with st.sidebar:
-    bank = st.radio("البنك", banks, format_func=lambda b: BN.get(b, b))
-    limit = int(st.number_input("🧪 وضع تجربة: عدد الصفوف (0 = كل البيانات)", min_value=0, value=0, step=1000)) if admin else 0
-    st.divider()
-    rng_from = rng_to = None
-    if st.checkbox("📅 فلترة السدادات والنشاط بفترة محددة", value=False):
-        _today = dt.datetime.now(C["tz"]).date()
-        _f = st.date_input("من تاريخ", value=_today - dt.timedelta(days=30))
-        _t = st.date_input("إلى تاريخ", value=_today)
-        if _f > _t:
-            st.error("تاريخ البداية بعد تاريخ النهاية.")
-        else:
-            rng_from, rng_to = _f, _t
-            st.caption("السدادات حسب Date of Receipt، والنشاط حسب Created on. المحفظة مش بتتأثر بالفترة.")
-            if (_t - _f).days > 92:
-                st.warning("فترة طويلة (أكتر من 3 شهور) — سحب النشاط ممكن ياخد وقت كبير.")
-RNG = "%s..%s" % (rng_from.isoformat(), rng_to.isoformat()) if rng_from and rng_to else ""
+limit = 0
+if admin:
+    with st.sidebar:
+        limit = int(st.number_input("🧪 وضع تجربة: عدد الصفوف (0 = كل البيانات)", min_value=0, value=0, step=1000))
+        if limit:
+            st.warning("وضع تجربة: أول %s صف فقط من كل نوع." % format(limit, ","))
 
+can_refresh = bool(me.get("can_refresh", True)) or admin
 KS = C["kinds"]
-keys = {k: ((bank, limit, k) if (k == "pf" or not RNG) else (bank, limit, k, RNG)) for k in KS}
-pkey = keys["pf"]
+sel = st.session_state.setdefault("sel", {})        # "RIB|pay" -> {"tpl":..., "from":..., "to":...}
+sent = st.session_state.setdefault("sent", {})      # "RIB|pay" -> آخر نسخة بيانات اتبعتت للوحة
 _now = dt.datetime.now(C["tz"])
 INTERVAL = C["refresh_minutes"]
 slot = core.interval_slot(_now, INTERVAL, C["tz"]) if INTERVAL else core.refresh_slot(_now, C["refresh_time"], C["tz"])
 
 
-def start_kind(k, who, trigger):
-    ranged = bool(RNG and k != "pf")
-    HUB.start(keys[k], odoo, slot, who, prune=C["prune"], trigger=trigger, days=C["days"][k],
-              type_ids=C["type_ids"].get(bank), tz=C["odoo_tz"], template=C["templates"].get("%s_%s" % (k, bank)),
-              date_from=rng_from.isoformat() if ranged else None, date_to=rng_to.isoformat() if ranged else None)
+def _d(v):
+    try:
+        return dt.date.fromisoformat(str(v)).isoformat() if v else None
+    except ValueError:
+        return None
 
 
-can_refresh = bool(me.get("can_refresh", True)) or admin
-with st.sidebar:
-    if can_refresh and st.button("🔄 تحديث الآن من Odoo"):
-        if HUB.running(pkey):
-            st.info("فيه تحديث شغال بالفعل.")
-            st.session_state["waiting"] = [pkey]
-        elif HUB.cooldown_left(pkey):
-            st.warning("استنى %d ثانية قبل تحديث تاني." % HUB.cooldown_left(pkey))
-        else:
-            for k in KS:
-                if not HUB.running(keys[k]):
-                    start_kind(k, me_name, "manual")
-            st.session_state["waiting"] = [pkey]
-    st.button("🔃 عرض آخر بيانات جاهزة")           # أي ضغطة = إعادة تحميل اللوحة بآخر ما اتسحب
-    st.caption("تحديث تلقائي كل %d دقيقة" % INTERVAL if INTERVAL else "تحديث تلقائي يومياً بعد %s (توقيت الرياض)" % C["refresh_time"])
-
-entry = HUB.entry(pkey)
-fresh = bool(entry and entry["slot"] == slot)
-
-# لو المستخدم غيّر الفترة: نستنى سحب السدادات/النشاط للفترة الجديدة بدل ما نعرض لوحة فاضية
-if st.session_state.get("rng_seen") != RNG:
-    st.session_state["rng_seen"] = RNG
-    if RNG:
-        st.session_state["waiting"] = [keys[k] for k in KS if k != "pf"]
-
-# تحديث تلقائي لأي نوع بيانات مش من الدورة الحالية
-for k in KS:
-    e = HUB.entry(keys[k])
-    if not (e and e["slot"] == slot) and HUB.should_auto_start(keys[k]):
-        start_kind(k, "auto:" + me_name, "auto")
-
-running = HUB.running(pkey)
-# مع التحديث كل N دقيقة: لو فيه بيانات (أقدم بدقايق) نعرضها ونحدّث في الخلفية بدل ما نخلّي المستخدم يستنى
-stale_ok = bool(INTERVAL and entry)
-waiting = [k for k in (st.session_state.get("waiting") or []) if HUB.running(k)]
-if waiting:
-    wait_page(waiting[0], bank)       # بيعمل st.rerun() لما يخلص
-elif running and not fresh and not stale_ok:
-    wait_page(pkey, bank)
-if not waiting:
-    st.session_state.pop("waiting", None)
-
-job = HUB.job(pkey)
-entry = HUB.entry(pkey)
-if not entry:
-    st.error("تعذّر سحب بيانات المحفظة من Odoo: %s" % (job.get("error") or "سبب غير معروف"))
-    st.caption("التطبيق هيحاول تاني تلقائياً بعد دقايق، أو اضغط تحديث. لو المشكلة مستمرة كلّم المدير.")
-    st.stop()
-
-res = entry["result"]
-if not fresh and running:
-    st.info("🔄 جاري تحديث البيانات في الخلفية. المعروض حالياً آخر تحديث: %s." % res["updated"])
-elif not fresh:
-    st.error("⚠️ فشل التحديث الأخير (%s). البيانات المعروضة قديمة — آخر تحديث ناجح: %s"
-             % (job.get("error") or "غير معروف", res["updated"]))
-if limit:
-    st.warning("🧪 وضع تجربة: أول %s صف فقط من كل نوع — مش البيانات الكاملة." % format(limit, ","))
+def make_key(bank, kind, s):
+    tp = (s.get("tpl") or "") if admin else ""
+    rg = ""
+    if kind != "pf" and (s.get("from") or s.get("to")):
+        rg = "%s..%s" % (s.get("from") or "", s.get("to") or "")
+    key = (bank, limit, kind)
+    if tp:
+        return key + (rg, tp)
+    return key + (rg,) if rg else key
 
 
-def build_sets():
+def start_sel(bank, kind, s, who, trigger):
+    ranged = bool(kind != "pf" and (s.get("from") or s.get("to")))
+    HUB.start(make_key(bank, kind, s), odoo, slot, who, prune=C["prune"], trigger=trigger, days=C["days"][kind],
+              type_ids=C["type_ids"].get(bank), tz=C["odoo_tz"],
+              template=((s.get("tpl") if admin else None) or C["templates"].get("%s_%s" % (kind, bank))),
+              date_from=s.get("from") if ranged else None, date_to=s.get("to") if ranged else None)
+
+
+def handle(cmd):
+    """أوامر جاية من اللوحة (اختيار بنك / قالب / فترة / تحديث). بترجّع True لو حصل تغيير محتاج إعادة رسم."""
+    t, changed = cmd.get("type"), False
+    if t in ("pull", "refresh"):
+        bank = str(cmd.get("bank") or "")
+        targets = [bank] if bank else sorted({k.split("|")[0] for k in sel})
+        for b in targets:
+            if b not in banks:
+                continue
+            kinds = [k for k in (cmd.get("kinds") or KS) if k in KS]
+            for k in kinds:
+                idk = b + "|" + k
+                s = dict(sel.get(idk) or {"tpl": None, "from": None, "to": None})
+                new = (cmd.get("sel") or {}).get(k) if t == "pull" else None
+                if isinstance(new, dict) and can_refresh:
+                    tpl = new.get("template")
+                    s["tpl"] = tpl[:120] if admin and isinstance(tpl, str) and tpl.strip() else None
+                    s["from"], s["to"] = _d(new.get("from")), _d(new.get("to"))
+                    if k == "pf" or (s["from"] and s["to"] and s["from"] > s["to"]):
+                        s["from"] = s["to"] = None
+                if sel.get(idk) != s:
+                    sel[idk] = s
+                    changed = True
+                key = make_key(b, k, s)
+                if HUB.running(key):
+                    continue
+                if bool(cmd.get("force")) or t == "refresh":
+                    if can_refresh and not HUB.cooldown_left(key):
+                        start_sel(b, k, s, me_name, "manual")
+                        changed = True
+                else:
+                    e = HUB.entry(key)
+                    if not (e and e["slot"] == slot) and HUB.should_auto_start(key):
+                        start_sel(b, k, s, "auto:" + me_name, "auto")
+                        changed = True
+            if t == "pull":
+                HUB.audit(me_name, "open", "%s %s" % (b, ",".join(kinds)))
+    elif t == "templates" and admin:
+        st.session_state["want_tpl"] = True
+        if cmd.get("refresh"):
+            st.session_state["tpl_nonce"] = st.session_state.get("tpl_nonce", 0) + 1
+        changed = True
+    elif t == "need":
+        sent.pop("%s|%s" % (cmd.get("bank"), cmd.get("kind")), None)
+        changed = True
+    return changed
+
+
+# تحديث تلقائي للي اللوحة طلبته قبل كده ولسه مش من الدورة الحالية
+for _idk, _s in list(sel.items()):
+    _b, _k = _idk.split("|")
+    if _b in banks and _k in KS:
+        _key = make_key(_b, _k, _s)
+        _e = HUB.entry(_key)
+        if not (_e and _e["slot"] == slot) and HUB.should_auto_start(_key):
+            start_sel(_b, _k, _s, "auto:" + me_name, "auto")
+
+
+def build_payload():
     sets = {}
-    for k in KS:
-        key = keys[k]
+    for idk, s in sel.items():
+        b, k = idk.split("|")
+        if b not in banks or k not in KS:
+            continue
+        key = make_key(b, k, s)
         e, j = HUB.entry(key), HUB.job(key)
         d = {"state": "running" if HUB.running(key) else j.get("state", "idle"), "error": j.get("error", ""),
              "done": int(j.get("done") or 0), "total": int(j.get("total") or 0), "ar": core.KINDS[k]["ar"]}
         if e:
             r = e["result"]
-            d.update(b64=r["b64"], rows=r["rows"], updated=r["updated"], stale=e["slot"] != slot,
-                     warnings=r.get("warnings", []), days=r.get("days", 0), range=r.get("range", ""))
-        sets[TAB[k]] = d
-    return sets
+            v = "%s#%s#%s" % (r["updated"], r["rows"], abs(hash(key)) % 10 ** 8)
+            d.update(v=v, rows=r["rows"], updated=r["updated"], stale=e["slot"] != slot, warnings=r.get("warnings", []),
+                     range=r.get("range", ""), template=r.get("template", ""))
+            if sent.get(idk) != v:          # الداتا بتتبعت مرة واحدة بس لكل نسخة
+                d["b64"] = r["b64"]
+                sent[idk] = v
+        sets.setdefault(b, {})[k] = d
+    tpl = None
+    if admin and st.session_state.get("want_tpl"):
+        try:
+            tpl = fetch_templates(odoo, st.session_state.get("tpl_nonce", 0))
+        except core.OdooError as ex:
+            tpl = {"error": str(ex)}
+    return {"banks": banks, "names": BN, "isAdmin": admin, "canRefresh": can_refresh, "logo": LOGO, "height": C["height"],
+            "sets": sets, "templates": tpl}
 
 
-sets = build_sets()
-with st.sidebar:
-    st.markdown("**حالة البيانات**")
-    for k in KS:
-        s = sets[TAB[k]]
-        if s.get("rows") is not None:
-            icon = "⚠️" if s.get("stale") else "✅"
-            line = "%s %s: %s صف · %s%s" % (icon, s["ar"], format(s["rows"], ","), s["updated"],
-                                            (" · 📅 " + s["range"]) if s.get("range") else "")
-        elif s["state"] == "running":
-            line = "⏳ %s: جاري السحب…" % s["ar"]
-        else:
-            line = "❌ %s: %s" % (s["ar"], s.get("error") or "لم تُسحب بعد")
-        st.caption(line)
-        if admin:
-            for w in s.get("warnings", []):
-                st.warning(w)
-            if s["state"] == "error" and s.get("rows") is not None:
-                st.warning("%s: فشل التحديث الأخير — %s" % (s["ar"], s["error"]))
+val = EJADA(payload=build_payload(), key="dash", default=None)
+if isinstance(val, dict) and val.get("id") and val.get("id") != st.session_state.get("last_cmd"):
+    st.session_state["last_cmd"] = val["id"]
+    if handle(val):
+        st.rerun()
 
-if st.session_state.get("viewed") != (bank, limit):
-    st.session_state["viewed"] = (bank, limit)
-    HUB.audit(me_name, "view", "%s limit=%s" % (bank, limit))
-
-payload = {"bank": bank, "bankName": BN.get(bank, bank), "canRefresh": can_refresh, "logo": LOGO, "sets": sets}
-inject = "<script>window.__ODOO__=%s;</script>" % json.dumps(payload).replace("</", "<\\/")
-components.html(load_html().replace("<head>", "<head>" + inject, 1), height=C["height"], scrolling=False)
+# طول ما فيه سحب شغال: نعيد الرسم كل ثانية ونصف عشان شريط التقدم يتحدّث
+if any(HUB.running(make_key(_i.split("|")[0], _i.split("|")[1], _s)) for _i, _s in sel.items()
+       if _i.split("|")[0] in banks and _i.split("|")[1] in KS):
+    time.sleep(1.5)
+    st.rerun()

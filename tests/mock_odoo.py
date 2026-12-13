@@ -4,6 +4,13 @@ import threading
 import xmlrpc.client
 from xmlrpc.server import SimpleXMLRPCRequestHandler, SimpleXMLRPCServer
 
+import datetime as _dt
+
+
+def riyadh_today():
+    return _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=3))).date()
+
+
 API_KEY = "test-key-123"
 DB, LOGIN = "testdb", "dashboard_reader"
 
@@ -56,7 +63,7 @@ class FakeOdoo:
                         {"id": 15, "name": "SAB", "resource": "debtor.followup", "export_fields": [301 + k for k in range(4)]}]
         # سدادات ونشاط: 60 يوم لكل بنك، يوم بيوم
         import datetime as _d
-        today = _d.date.today()
+        today = riyadh_today()
         self.pays, self.acts = [], []
         for t in (1, 2):
             for k in range(60):

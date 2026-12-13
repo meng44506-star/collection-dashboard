@@ -288,18 +288,18 @@ class Kinds(unittest.TestCase):
 
     def test_payments_date_range(self):
         import datetime as d
-        day = (d.date.today() - d.timedelta(days=5)).isoformat()
+        day = (mo.riyadh_today() - d.timedelta(days=5)).isoformat()
         r = core.pull_bank(cfg(self.url), "RIB", kind="pay", date_from=day, date_to=day)
         self.assertEqual(r["rows"], 1)
         self.assertIn("→", r["range"])
-        a = (d.date.today() - d.timedelta(days=9)).isoformat()
-        b = (d.date.today() - d.timedelta(days=5)).isoformat()
+        a = (mo.riyadh_today() - d.timedelta(days=9)).isoformat()
+        b = (mo.riyadh_today() - d.timedelta(days=5)).isoformat()
         self.assertEqual(core.pull_bank(cfg(self.url), "SAB", kind="pay", date_from=a, date_to=b)["rows"], 5)
         self.assertEqual(core.pull_bank(cfg(self.url), "SAB", kind="pay", date_from=b)["rows"], 6)     # من تاريخ فقط
 
     def test_activity_date_range_uses_company_timezone(self):
         import datetime as d
-        day = (d.date.today() - d.timedelta(days=3)).isoformat()
+        day = (mo.riyadh_today() - d.timedelta(days=3)).isoformat()
         r = core.pull_bank(cfg(self.url), "RIB", kind="act", date_from=day, date_to=day, tz="Asia/Riyadh")
         self.assertEqual(r["rows"], 1)
         conds = self.fake.last_domain[1:]
@@ -325,6 +325,29 @@ class Kinds(unittest.TestCase):
                 time.sleep(0.02)
         self.assertIsNone(h.entry(("RIB", 0, "pay", "a..b")))
         self.assertIsNotNone(h.entry(("RIB", 0, "pay", "c..d")))
+
+    def test_list_templates(self):
+        d = core.list_templates(cfg(self.url))
+        self.assertEqual(set(d), {"pf", "pay", "act"})
+        self.assertEqual([x["name"] for x in d["pay"]], ["RIB", "SAB"])
+        self.assertTrue(all(x["fields"] > 0 for x in d["act"]))
+
+    def test_result_reports_template_used(self):
+        r = core.pull_bank(cfg(self.url), "RIB", kind="pay", template="SAB", days=1)
+        self.assertEqual(r["template"], "SAB")
+
+    def test_custom_template_cache_keeps_latest(self):
+        def pull(odoo, bank, **kw):
+            return {"rows": 1, "seconds": 0, "updated": "x"}
+        h = core.Hub(pull_fn=pull)
+        for tp in ("A", "B"):
+            k = ("RIB", 0, "pay", "", tp)
+            h.start(k, {}, "s", "u", template=tp)
+            end = time.time() + 5
+            while h.running(k) and time.time() < end:
+                time.sleep(0.02)
+        self.assertIsNone(h.entry(("RIB", 0, "pay", "", "A")))
+        self.assertIsNotNone(h.entry(("RIB", 0, "pay", "", "B")))
 
     def test_diagnose(self):
         d = core.diagnose(cfg(self.url), ["RIB", "SAB"])
