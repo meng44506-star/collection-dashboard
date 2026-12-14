@@ -106,6 +106,10 @@ class Columns(unittest.TestCase):
         self.assertEqual(len(k), 10)
         self.assertEqual(core.pick_columns(self.H, False), list(range(12)))
 
+    def test_prune_keeps_varied_report_column_names(self):
+        H = ["Debitor", "Net Amount", "Follow-up Last Date", "Followup Due Date", "Sales  Team", "Sales Person", "Junk", "Junk2"]
+        self.assertEqual(core.pick_columns(H, True), [0, 1, 2, 3, 4, 5])
+
     def test_missing(self):
         w, e = core.check_columns(["Debitor", "Foo"])
         self.assertTrue(e)       # Net Amount ناقص

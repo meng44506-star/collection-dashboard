@@ -20,31 +20,158 @@ STAR = ("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox
         "<circle cx='50' cy='50' r='34'/><circle cx='50' cy='50' r='22'/>"
         "<circle cx='50' cy='50' r='9'/></g></svg>")
 
-GLOBAL_CSS = """
+# ----------------------------------------------------------------- الثيمات (10 + الأصلي)
+def _rgb(h):
+    h = h.lstrip("#")
+    return "%d,%d,%d" % (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def _dark(label, emoji, a, b, c1, c2, txt, mut, on):
+    ar = _rgb(a)
+    v = {
+        "a": a, "b": b,
+        "bg0": "radial-gradient(circle at 12%% 100%%,rgba(%s,.22),transparent 50%%),radial-gradient(circle at 85%% 0,%s,%s 62%%)" % (ar, c2, c1),
+        "bgA": "rgba(%s,.16)" % ar, "txt": txt, "mut": mut, "card": "rgba(255,255,255,.05)",
+        "line": "rgba(255,255,255,.07)", "line2": "rgba(%s,.28)" % ar,
+        "pn": "linear-gradient(160deg,rgba(255,255,255,.07),rgba(0,0,0,.45))", "pn2": "linear-gradient(160deg,var(--bgA),rgba(0,0,0,.4))",
+        "sub": "rgba(255,255,255,.05)", "inp": "rgba(0,0,0,.45)", "thbg": c1, "topbg": "rgba(%s,.6)" % _rgb(c1),
+        "pgbg": "rgba(0,0,0,.3)", "on": on, "kct": "#fff"}
+    return {"label": label, "emoji": emoji, "light": False, "v": v, "base": c1, "s1": c1, "s2": c2, "sa": a, "sb": b}
+
+
+def _light(label, emoji, a, b, bg1, bg2, txt, mut, on):
+    ar = _rgb(a)
+    v = {
+        "a": a, "b": b, "bg0": "linear-gradient(135deg,%s 0%%,%s 100%%)" % (bg1, bg2),
+        "bgA": "rgba(%s,.12)" % ar, "txt": txt, "mut": mut, "card": "rgba(%s,.08)" % ar,
+        "line": "rgba(0,0,0,.08)", "line2": "rgba(0,0,0,.14)",
+        "pn": "linear-gradient(160deg,#fff,%s)" % bg1, "pn2": "linear-gradient(160deg,var(--bgA),rgba(255,255,255,.85))",
+        "sub": "rgba(%s,.07)" % ar, "inp": "#fff", "thbg": bg2, "topbg": "rgba(255,255,255,.8)",
+        "pgbg": "rgba(255,255,255,.55)", "on": on, "kct": "#fff"}
+    return {"label": label, "emoji": emoji, "light": True, "v": v, "base": bg1, "s1": "#0b1220", "s2": "#1e293b", "sa": a, "sb": b}
+
+
+THEMES = {
+    "default": {"label": "الأصلي (إجادة)", "emoji": "🏛️", "light": False, "v": None, "base": "#060608",
+                "s1": "#03141a", "s2": "#0e6e6e", "sa": "#d4af37", "sb": "#2dd4bf"},
+    "gold": _dark("ذهبي ملكي", "👑", "#d4af37", "#f5e08a", "#0d0b05", "#2a2108", "#f3ecd4", "#a39a7c", "#1a1405"),
+    "emerald": _dark("زمردي", "🌿", "#10b981", "#6ee7b7", "#03140f", "#064e3b", "#e6f7f1", "#8fb5a8", "#03211a"),
+    "ocean": _dark("محيط", "🌊", "#38bdf8", "#7dd3fc", "#04111f", "#0c4a6e", "#e6f3fb", "#8fb0c7", "#04202d"),
+    "sunset": _dark("غروب", "🌅", "#fb923c", "#fcd34d", "#180806", "#7c2d12", "#fdf0e6", "#c4a08a", "#2a1203"),
+    "purple": _dark("بنفسجي ملكي", "🔮", "#a78bfa", "#f0abfc", "#0a0618", "#3b1f8f", "#efeaff", "#a79fc9", "#150a3a"),
+    "ruby": _dark("ياقوتي", "💎", "#f43f5e", "#fda4af", "#12040a", "#7f1d3a", "#fdeaee", "#c79aa4", "#2a0610"),
+    "graphite": _dark("جرافيت", "🌑", "#94a3b8", "#e2e8f0", "#0b0d12", "#252b38", "#e8ecf2", "#94a0b2", "#0b0d12"),
+    "clean": _light("نهاري نقي", "☀️", "#2563eb", "#1d4ed8", "#ffffff", "#dbeafe", "#0f172a", "#64748b", "#ffffff"),
+    "mint": _light("نعناع فاتح", "🍃", "#059669", "#047857", "#ffffff", "#d1fae5", "#0b3b2e", "#5b7f73", "#ffffff"),
+    "sand": _light("رمال دافئة", "🏜️", "#b45309", "#92400e", "#fffbeb", "#fde68a", "#3b2a0a", "#8a7344", "#ffffff"),
+}
+
+
+def theme_ok(name):
+    return isinstance(name, str) and name in THEMES
+
+
+def dash_theme_css(name):
+    """CSS بيتحقن جوه اللوحة لتغيير ألوان كل صفحاتها (الأصلي = من غير تغيير)."""
+    t = THEMES.get(name)
+    if not t or not t["v"]:
+        return ""
+    v = t["v"]
+    vars_ = ";".join("--%s:%s" % (k, val) for k, val in v.items())
+    sel_all = "html[data-theme] #app.screen.on,html[data-theme] #an,html[data-theme] #banks,html[data-theme] #anpick"
+    return ("html[data-theme]{%s}%s{%s}"
+            "html[data-theme] #an,html[data-theme] #banks,html[data-theme] #anpick{background:%s;color:%s}"
+            "html[data-theme] #app.screen.on{color:%s}html[data-theme] body{background:%s}"
+            % (vars_, sel_all, vars_, v["bg0"], v["txt"], v["txt"], t["base"]))
+
+
+def themes_payload():
+    return [{"k": k, "label": t["label"], "emoji": t["emoji"], "light": t["light"],
+             "a": (t["v"] or {}).get("a", t["sa"]), "b": (t["v"] or {}).get("b", t["sb"]),
+             "bg": t["base"] if not t["light"] else t["v"]["bg0"]} for k, t in THEMES.items()]
+
+
+_GLOBAL_TPL = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800;900&display=swap');
+:root { --s-a: __A__; --s-b: __B__; --s-ar: __AR__; --s-br: __BR__; }
 html, body, [class*="css"], .stApp, button, input, textarea { font-family: 'Cairo','Tahoma',sans-serif !important; }
 #MainMenu, footer { visibility: hidden; }
 .stApp {
   background:
-    radial-gradient(1100px 650px at 88% -8%, rgba(20,110,110,.40), transparent 60%),
-    radial-gradient(900px 600px at -8% 108%, rgba(212,175,55,.13), transparent 60%),
-    linear-gradient(160deg, #03141a 0%, #062a2c 55%, #04161a 100%);
+    radial-gradient(1100px 650px at 88% -8%, rgba(__AR__,.20), transparent 60%),
+    radial-gradient(900px 600px at -8% 108%, rgba(__BR__,.13), transparent 60%),
+    linear-gradient(160deg, __S1__ 0%, __S2__ 70%, __S1__ 100%);
 }
 .block-container { position: relative; z-index: 2; }
-[data-testid="stSidebar"] { background: linear-gradient(180deg, rgba(6,42,44,.96), rgba(3,20,26,.98)); border-left: 1px solid rgba(212,175,55,.18); }
-[data-testid="stSidebar"] *, .stMarkdown, .stAlert, label, .stCaption, h1, h2, h3 { direction: rtl; text-align: right; }
-.stButton > button, [data-testid="stFormSubmitButton"] button {
-  border-radius: 12px; border: 1px solid rgba(212,175,55,.45); background: rgba(212,175,55,.10); color: #f4e7b0; transition: all .25s;
+header[data-testid="stHeader"] { background: transparent; }
+@keyframes sbPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(__AR__,.45); } 50% { box-shadow: 0 0 0 9px rgba(__AR__,0); } }
+@keyframes sbRing { to { transform: rotate(360deg); } }
+@keyframes sbFlow { to { background-position: 250% 0; } }
+@keyframes sbIn { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes sbDot { 0%,100% { opacity: .45; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }
+
+/* ---- زر "الإعدادات" (بيحل محل سهم فتح القايمة) ---- */
+[data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] { position: fixed; top: 10px; left: 14px; z-index: 1000; }
+[data-testid="stSidebarCollapsedControl"] button, [data-testid="collapsedControl"] button {
+  width: auto !important; height: auto !important; padding: 8px 20px !important; border-radius: 30px !important; font-size: 0 !important;
+  border: 1px solid rgba(__AR__,.65) !important; background: linear-gradient(135deg, rgba(__AR__,.30), rgba(__BR__,.12)) !important;
+  box-shadow: 0 8px 24px rgba(0,0,0,.35); animation: sbPulse 3s ease-in-out infinite; transition: transform .2s;
 }
-.stButton > button:hover { background: rgba(212,175,55,.22); transform: translateY(-1px); box-shadow: 0 6px 20px rgba(212,175,55,.18); }
-.sb-brand { display:flex; align-items:center; gap:10px; padding: 4px 0 10px; direction: rtl; }
-.sb-brand .b { width:46px; height:46px; border-radius:50%; background:#fff; display:grid; place-items:center; overflow:hidden; box-shadow:0 0 0 2px rgba(212,175,55,.6), 0 0 18px rgba(45,212,191,.35); flex:none; }
-.sb-brand img { width: 90%; height: 90%; object-fit: contain; }
-.sb-brand .t { font-weight: 900; font-size: 22px; line-height: 1; background: linear-gradient(90deg,#f6e7a8,#d4af37,#2dd4bf); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.sb-brand .s { font-size: 10.5px; color: #9cc9c4; letter-spacing: .5px; }
+[data-testid="stSidebarCollapsedControl"] button:hover, [data-testid="collapsedControl"] button:hover { transform: translateY(-2px) scale(1.03); }
+[data-testid="stSidebarCollapsedControl"] button svg, [data-testid="collapsedControl"] button svg,
+[data-testid="stSidebarCollapsedControl"] button span, [data-testid="collapsedControl"] button span { display: none !important; }
+[data-testid="stSidebarCollapsedControl"] button::after, [data-testid="collapsedControl"] button::after {
+  content: "⚙️ الإعدادات"; font-size: 15px; font-weight: 800; color: #fff; letter-spacing: .3px; direction: rtl;
+}
+
+/* ---- القايمة الجانبية ---- */
+[data-testid="stSidebar"] { background: linear-gradient(180deg, rgba(__AR__,.10), rgba(0,0,0,0) 30%), linear-gradient(180deg, __S2__, __S1__); border-left: 1px solid rgba(__AR__,.28); }
+[data-testid="stSidebar"] *, .stMarkdown, .stAlert, label, .stCaption, h1, h2, h3 { direction: rtl; text-align: right; }
+.sbx { animation: sbIn .6s ease both; }
+.sbx-top { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 18px; overflow: hidden;
+  background: linear-gradient(135deg, rgba(__AR__,.20), rgba(255,255,255,.04)); border: 1px solid rgba(__AR__,.40); }
+.sbx-top::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 40%, rgba(255,255,255,.16) 50%, transparent 60%); background-size: 250% 100%; animation: sbFlow 6s linear infinite; pointer-events: none; }
+.sbx-logo { position: relative; width: 54px; height: 54px; flex: none; }
+.sbx-logo .rg { position: absolute; inset: -5px; border-radius: 50%; background: conic-gradient(var(--s-a), transparent 35%, var(--s-b), transparent 70%, var(--s-a));
+  -webkit-mask: radial-gradient(circle, transparent 62%, #000 64%); mask: radial-gradient(circle, transparent 62%, #000 64%); animation: sbRing 6s linear infinite; }
+.sbx-logo .fc { position: absolute; inset: 0; border-radius: 50%; background: #fff; display: grid; place-items: center; overflow: hidden; }
+.sbx-logo img { width: 90%; height: 90%; object-fit: contain; }
+.sbx-t { font-weight: 900; font-size: 25px; line-height: 1.1; background: linear-gradient(90deg, #fff, var(--s-b), var(--s-a), #fff); background-size: 250% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: sbFlow 7s linear infinite; }
+.sbx-s { font-size: 11px; color: #cfe4e0; letter-spacing: .6px; opacity: .85; }
+.sbx-user { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); }
+.sbx-user .av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 18px; color: #06121a;
+  background: linear-gradient(135deg, var(--s-b), var(--s-a)); flex: none; }
+.sbx-user b { display: block; font-size: 15px; color: #fff; }
+.sbx-user .role { font-size: 11px; padding: 2px 10px; border-radius: 20px; background: rgba(__AR__,.22); color: #fff; border: 1px solid rgba(__AR__,.5); }
+.sbx-user .live { margin-inline-start: auto; font-size: 11px; color: #86efac; display: flex; align-items: center; gap: 5px; }
+.sbx-user .live i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; animation: sbDot 1.8s ease-in-out infinite; }
+.sbx-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+.sbx-chips span { font-size: 12px; padding: 3px 11px; border-radius: 20px; background: rgba(__BR__,.12); border: 1px solid rgba(__BR__,.4); color: #e8f3f1; }
+.sbx-h { margin: 16px 0 6px; font-size: 12px; letter-spacing: .6px; color: var(--s-b); font-weight: 800; opacity: .9; }
+.sbx-sw { height: 10px; border-radius: 10px; margin: 6px 0 10px; background: linear-gradient(90deg, var(--s-a), var(--s-b), __S2__); background-size: 200% 100%; animation: sbFlow 5s linear infinite; }
+[data-testid="stSidebar"] [role="radiogroup"] { gap: 7px; }
+[data-testid="stSidebar"] [role="radiogroup"] label { padding: 10px 14px; border-radius: 13px; border: 1px solid rgba(255,255,255,.09); background: rgba(255,255,255,.04); transition: all .25s; cursor: pointer; width: 100%; }
+[data-testid="stSidebar"] [role="radiogroup"] label:hover { transform: translateX(-5px); border-color: rgba(__AR__,.65); background: rgba(__AR__,.10); }
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) { background: linear-gradient(90deg, rgba(__AR__,.34), rgba(__BR__,.10)); border-color: var(--s-a); box-shadow: 0 6px 18px rgba(__AR__,.22); }
+[data-testid="stSidebar"] [role="radiogroup"] label > div:first-child { display: none; }
+[data-testid="stSidebar"] [data-testid="stExpander"] { border: 1px solid rgba(__AR__,.30); border-radius: 14px; background: rgba(255,255,255,.03); }
+.stButton > button, [data-testid="stFormSubmitButton"] button {
+  border-radius: 12px; border: 1px solid rgba(__AR__,.5); background: rgba(__AR__,.12); color: #fff; transition: all .25s;
+}
+.stButton > button:hover { background: rgba(__AR__,.26); transform: translateY(-1px); box-shadow: 0 6px 20px rgba(__AR__,.22); }
 </style>
 """
+
+
+def global_css(theme="default"):
+    t = THEMES.get(theme) or THEMES["default"]
+    return (_GLOBAL_TPL.replace("__AR__", _rgb(t["sa"])).replace("__BR__", _rgb(t["sb"]))
+            .replace("__A__", t["sa"]).replace("__B__", t["sb"]).replace("__S1__", t["s1"]).replace("__S2__", t["s2"]))
+
+
+GLOBAL_CSS = global_css("default")
 
 LOGIN_CSS = """
 <style>
@@ -123,10 +250,20 @@ FORM_HEAD = ('<div class="vspace"></div><div class="fh"><div class="lock">🔐</
 FORM_FOOT = '<div class="ff">🔒 اتصال مشفّر · الدخول مسجّل ومراقَب · جميع الحقوق محفوظة لشركة إجادة</div>'
 
 
-def sidebar_brand(logo):
+def sidebar_header(logo, name, is_admin, banks, bank_names):
+    """كارت الإعدادات: اللوجو + المستخدم + البنوك المسموحة (بأنيميشن)."""
     img = '<img src="data:image/png;base64,%s" alt="إجادة">' % logo if logo else "🏛️"
-    return ('<div class="sb-brand"><div class="b">%s</div><div><div class="t">إجادة</div>'
-            '<div class="s">EJADA · لتحصيل الديون</div></div></div>' % img)
+    chips = "".join("<span>%s</span>" % bank_names.get(b, b) for b in banks)
+    esc = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")      # noqa: E731
+    return ('<div class="sbx"><div class="sbx-top"><div class="sbx-logo"><div class="rg"></div><div class="fc">%s</div></div>'
+            '<div><div class="sbx-t">إجادة</div><div class="sbx-s">EJADA · لتحصيل الديون</div></div></div>'
+            '<div class="sbx-user"><div class="av">%s</div><div><b>%s</b><span class="role">%s</span></div>'
+            '<span class="live"><i></i>متصل</span></div><div class="sbx-chips">%s</div></div>'
+            % (img, esc((name or "?")[:1].upper()), esc(name), "مدير النظام" if is_admin else "مشرف", chips))
+
+
+def sidebar_brand(logo):
+    return sidebar_header(logo, "", False, [], {})
 
 
 BRAND_PANEL = r"""<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">

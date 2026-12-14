@@ -24,7 +24,7 @@ import traceback
 import xmlrpc.client
 from collections import deque
 
-APP_VERSION = 8   # بيزيد مع كل تحديث؛ app.py بيتأكد إن core.py من نفس الإصدار
+APP_VERSION = 9   # بيزيد مع كل تحديث؛ app.py بيتأكد إن core.py من نفس الإصدار
 MODEL = "crm.lead"                 # المطالبات / المحفظة
 TYPE_MODEL = "res.lead.type"       # Portfolio Type
 TYPE_FIELD = "lead_type_id"
@@ -62,7 +62,7 @@ _PF_EXPECTED = ("state", "amt", "asg", "phone", "prod", "age", "legal", "emp")
 _KEEP = [r"debit|debtor", r"^net amount$", r"^amount$", r"assign date", r"debitor phone", r"main state",
          r"product", r"عمر.*الدين", r"القانونية", r"employer|جهة.?العمل", r"phone|mobile|جوال",
          r"تاريخ.?ال[اإ]سناد", r"debt.?age|aging", r"legal",
-         r"^follow ?up (due|last) date$", r"^sales ?team$", r"^salesperson$"]
+         r"follow\W*up.*(due|last)|(due|last).*follow\W*up", r"sales\W*team", r"sales\W*person", r"^team$", r"collected", r"^payment$", r"date of receipt"]
 
 
 class OdooError(Exception):

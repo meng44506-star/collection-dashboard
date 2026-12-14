@@ -440,20 +440,20 @@ select.s{padding:9px 14px;border-radius:10px;border:1px solid var(--a);backgroun
 .pp2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
 .odoo{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;border-radius:14px;border:1px solid var(--b);background:linear-gradient(90deg,var(--bgA),transparent)}
 .odoo b{color:var(--b)}
-#odmodal{position:fixed;inset:0;z-index:9999;background:rgba(2,10,12,.72);display:grid;place-items:center;padding:14px;backdrop-filter:blur(4px)}
-#odmodal .md{width:min(560px,100%);max-height:88vh;overflow:auto;background:linear-gradient(160deg,#0b2a2c,#06161a);border:1px solid rgba(212,175,55,.45);border-radius:20px;padding:20px 22px;box-shadow:0 30px 80px rgba(0,0,0,.6);animation:fade .35s ease;color:#e8f3f1}
-#odmodal h3{margin:0 0 4px;color:#f6e7a8;font-size:19px}
-#odmodal .sub{color:#9cc9c4;font-size:13px;margin-bottom:12px}
+#odmodal,.odov{position:fixed;inset:0;z-index:9999;background:rgba(2,10,12,.72);display:grid;place-items:center;padding:14px;backdrop-filter:blur(4px)}
+#odmodal .md,.odov .md{width:min(560px,100%);max-height:88vh;overflow:auto;background:linear-gradient(160deg,var(--thbg,#0b2a2c),var(--bg,#06161a));border:1px solid var(--b,rgba(212,175,55,.45));border-radius:20px;padding:20px 22px;box-shadow:0 30px 80px rgba(0,0,0,.6);animation:fade .35s ease;color:var(--txt,#e8f3f1)}
+#odmodal h3,.odov h3{margin:0 0 4px;color:var(--b,#f6e7a8);font-size:19px}
+#odmodal .sub,.odov .sub{color:var(--mut,#9cc9c4);font-size:13px;margin-bottom:12px}
 #odmodal .tl{display:flex;flex-direction:column;gap:6px;margin:8px 0;max-height:300px;overflow:auto}
 #odmodal .ti{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;border:1px solid rgba(156,201,196,.25);background:rgba(255,255,255,.04);cursor:pointer;transition:all .2s}
 #odmodal .ti:hover{border-color:#2dd4bf;background:rgba(45,212,191,.08)}
-#odmodal .ti.on{border-color:#d4af37;background:rgba(212,175,55,.14)}
+#odmodal .ti.on{border-color:var(--b,#d4af37);background:var(--bgA,rgba(212,175,55,.14))}
 #odmodal .ti small{margin-inline-start:auto;color:#9cc9c4}
 #odmodal .rg{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
 #odmodal .rg label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#cfe9e6}
 #odmodal .rg input{background:#04161a;color:#fff;border:1px solid rgba(156,201,196,.3);border-radius:10px;padding:8px}
-#odmodal .ac{display:flex;gap:10px;justify-content:flex-end;margin-top:14px}
-#odmodal .ac button{padding:9px 20px;border-radius:12px;border:1px solid rgba(212,175,55,.5);background:transparent;color:#f4e7b0;cursor:pointer;font-size:14px}
+#odmodal .ac,.odov .ac{display:flex;gap:10px;justify-content:flex-end;margin-top:14px}
+#odmodal .ac button,.odov .ac button{padding:9px 20px;border-radius:12px;border:1px solid rgba(212,175,55,.5);background:transparent;color:#f4e7b0;cursor:pointer;font-size:14px}
 #odmodal .ac .go{background:linear-gradient(90deg,#f6e7a8,#d4af37);color:#052024;font-weight:800;border:none}
 #anpick .back{position:absolute;top:14px;inset-inline-start:16px}
 #odfab{position:fixed;left:14px;bottom:14px;z-index:60;display:flex;gap:8px}
@@ -461,6 +461,15 @@ select.s{padding:9px 14px;border-radius:10px;border:1px solid var(--a);backgroun
 @media(max-width:600px){#odfab button span{display:none}}
 #brandmark{position:fixed;right:14px;bottom:14px;z-index:60;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border-radius:30px;background:rgba(8,40,42,.88);border:1px solid rgba(212,175,55,.45);color:#f4e7b0;font-weight:800;font-size:15px;pointer-events:none}
 #brandmark img{width:30px;height:30px;border-radius:50%;background:#fff;object-fit:contain;padding:2px}
+#odmodal .ti,.odov .tc{color:var(--txt,#e8f3f1)}
+.odov .tg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0}
+.odov .tc{padding:10px;border-radius:14px;border:1px solid var(--line2,rgba(156,201,196,.25));background:var(--sub,rgba(255,255,255,.04));cursor:pointer;transition:all .25s;text-align:center}
+.odov .tc:hover{transform:translateY(-3px);border-color:var(--b,#2dd4bf)}
+.odov .tc.on{border-color:var(--b,#d4af37);box-shadow:0 0 0 2px var(--bgA,rgba(212,175,55,.3))}
+.odov .tc .sw{height:46px;border-radius:10px;margin-bottom:8px;position:relative;overflow:hidden;border:1px solid rgba(128,128,128,.3)}
+.odov .tc .sw i{position:absolute;bottom:6px;width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.8)}
+.odov .tc .sw i:nth-child(1){inset-inline-start:8px}.odov .tc .sw i:nth-child(2){inset-inline-start:30px}
+.odtp{padding:4px 12px !important;margin-inline-start:8px}
 </style>
 
 
@@ -647,7 +656,7 @@ function calc(b,i){
  const S=store[b],raw=S['r'+i],R=RULES[b];if(!raw||!raw.length)return null;
  const P=RPT[i],cf=R.reports[i],keys=Object.keys(raw[0]),C={};
  const NM=n=>n==='st'&&b==='sab'?'Sub State':NAMES[n];
- const miss=P.need.filter(n=>!(C[n]=keys.find(k=>nm(k)===nm(NM(n))))).map(n=>NM(n));
+ const miss=P.need.filter(n=>!(C[n]=fcol(keys,NM(n))||aliasCol(keys,n))).map(n=>NM(n));
  if(miss.length)return{miss};
  const day=dn(S.date||todayStr()),sts=(S['st'+i]??cf.st).split(/[,،]/).map(nm).filter(Boolean);
  const tm=R.team.map(nm),sp=R.sp.map(nm),out=[];let done=0;
@@ -722,7 +731,7 @@ function renderReports(){
    h+=`<div class="ctl"><label class="drop">📂 رفع شيت Excel<input type="file" id="f0" accept=".xlsx,.xls,.csv" hidden></label><label>تاريخ التقرير <input type="date" id="dt" class="s" value="${S.date||todayStr()}"></label><label>الحالات <input id="sts" class="s" value="${esc(S['st'+i]??cf.st)}"></label><button class="rb" id="ex">⬇ تحميل Excel</button>${window.OD&&OD.on?'<button class="rb" id="gen" style="background:linear-gradient(90deg,#f6e7a8,#d4af37);color:#052024;font-weight:800">✨ إنشاء التقرير</button>':''}</div>`;
    c=(window.OD&&OD.on&&!S['gen'+i])?null:calc(cur,i);
    if(!c)h+=(window.OD&&OD.on&&!S['gen'+i])?'<div class="empty">اسحب البيانات من Odoo (🧩 القالب) ثم اضغط «✨ إنشاء التقرير»</div>':'<div class="empty">ارفع شيت الإكسيل لعرض التقرير</div>';
-   else if(c.miss)h+=`<div class="empty">أعمدة ناقصة في الملف: ${esc(c.miss.join(', '))}</div>`;
+   else if(c.miss)h+=`<div class="empty">أعمدة ناقصة في الملف: ${esc(c.miss.join(', '))}<br><small style="opacity:.8">الأعمدة الموجودة (${Object.keys((S['r'+i]||[{}])[0]||{}).length}): ${esc(Object.keys((S['r'+i]||[{}])[0]||{}).slice(0,40).join(' | '))}</small><br><small>لو العمود موجود في Odoo بس مش ظاهر هنا، ضيفه لقالب التصدير (🧩) أو اختار قالب تاني.</small></div>`;
    else if(!c.out.length)h+='<div class="empty">لا توجد نتائج بهذه الشروط</div>';
    else{
     const o=c.out,a=bySP(o,c.spK,c.xn),xs=o.map(x=>+x[c.xn]).filter(n=>!isNaN(n)),
@@ -760,6 +769,11 @@ const FL={col:'المحصل',team:'المشرف',br:'الفئة',nat:'الجنس
 const BR=['أقل من 1,000','1,000 – 50,000','50,000 – 100,000','100,000 – 500,000','أكثر من 500,000'];
 const brk=p=>p<1000?BR[0]:p<50000?BR[1]:p<100000?BR[2]:p<=500000?BR[3]:BR[4];
 const cn=s=>nm(s).replace(/[-_\/]/g,'');
+const colTok=s=>String(s??'').toLowerCase().split(/[^a-z0-9\u0600-\u06ff]+/).filter(Boolean);
+const colFuzzy=(k,n)=>{const t=colTok(n),ck=cn(k);return t.length>=3&&t.every(x=>ck.includes(x))};
+const fcol=(keys,n)=>keys.find(function(k){return cn(k)===cn(n)})||keys.filter(k=>colFuzzy(k,n)).sort((a,b)=>String(a).length-String(b).length)[0];
+const ALIAS={due:/follow\W*up.*due|due.*follow/i,last:/follow\W*up.*last|last.*follow/i};
+const aliasCol=(keys,n)=>ALIAS[n]?keys.find(k=>ALIAS[n].test(String(k))):undefined;
 const fmt=n=>Math.round(n).toLocaleString('en');
 const cmp=n=>n>=1e6?(n/1e6).toFixed(2)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(Math.round(n));
 const gS=b=>PST[b]||(PST[b]={data:null,day:'',f:{},T:{},sort:{},notes:[],ni:0});
@@ -768,7 +782,7 @@ const gr=i=>`linear-gradient(135deg,${PAL[i%6][0]},${PAL[i%6][1]})`;
 
 function prep(rows){
  const keys=Object.keys(rows[0]||{}),M={};
- for(const k in PC)M[k]=keys.find(x=>cn(x)===cn(PC[k]));
+ for(const k in PC)M[k]=fcol(keys,PC[k]);
  const data=rows.map(r=>{
   const day=M.date?dn(r[M.date]):NaN;
   const o={pay:parseFloat(String(r[M.pay]??'').replace(/[^\d.\-]/g,''))||0,day,mon:isNaN(day)?'':fd(day).slice(0,7)};
@@ -1023,7 +1037,7 @@ function dtm(v){
 function twIngest(S,rows,name){
  const tw=S.tw;
  if(!rows.length){tw.errs.push(name+': الملف فاضي');return}
- const keys=Object.keys(rows[0]),kt=keys.find(k=>cn(k)===cn('Created on')),kc=keys.find(k=>cn(k)===cn('Created by'));
+ const keys=Object.keys(rows[0]),kt=fcol(keys,'Created on'),kc=fcol(keys,'Created by');
  if(!kt||!kc){tw.errs.push(name+': ناقص '+[!kt&&'Created on',!kc&&'Created by'].filter(Boolean).join(' و '));return}
  let n=0;
  for(const r of rows){const t=dtm(r[kt]),c=String(r[kc]??'').trim();if(isNaN(t)||!c){tw.skipped++;continue}tw.calls.push({c,t});n++}
@@ -1048,12 +1062,12 @@ function twCalc(S){
 const repObjs=c=>c.rep.map(r=>({'المحصل':r.c,'اليوم':fd(r.d),'عدد المكالمات':r.n,'أول مكالمة':tod(r.first),'آخر مكالمة':tod(r.last),'مجموع الوقت المهدر (دقيقة)':r2(r.sum),'بعد خصم البريك (دقيقة)':r2(r.net),'الوقت المهدر (ساعة:دقيقة)':hm(r.net)}));
 function covCalc(b){
  const S=store[b],raw=S.r8;if(!raw||!raw.length)return null;
- const keys=Object.keys(raw[0]),stK=keys.find(k=>cn(k)===cn('Main State'));
+ const keys=Object.keys(raw[0]),stK=fcol(keys,'Main State');
  if(!stK)return{miss:['Main State'],keys};
  let ck=S.cust&&keys.includes(S.cust)?S.cust:null;
- if(!ck)for(const n of ['Debitor','Debtor','Customer ID','National ID','ID Number','Customer','Client ID','رقم الهوية','الهوية','العميل']){const f=keys.find(k=>cn(k)===cn(n));if(f){ck=f;break}}
+ if(!ck)for(const n of ['Debitor','Debtor','Customer ID','National ID','ID Number','Customer','Client ID','رقم الهوية','الهوية','العميل']){const f=fcol(keys,n);if(f){ck=f;break}}
  if(!ck)return{pick:1,keys};
- const tmK=keys.find(k=>cn(k)===cn('Sales Team')),spK=keys.find(k=>cn(k)===cn('Salesperson')),R=RULES[b];
+ const tmK=fcol(keys,'Sales Team'),spK=fcol(keys,'Salesperson'),R=RULES[b];
  const blank=v=>String(v??'').trim()==='';
  let rows=raw;
  if(S.covEx&&R){const tm=R.team.map(nm),sp=R.sp.map(nm);rows=raw.filter(r=>!(tmK&&tm.includes(nm(r[tmK])))&&!(spK&&sp.includes(nm(r[spK]))))}
@@ -1164,7 +1178,7 @@ function readBest(file,need,cb){
 }
 function bpCalc(S){
  const raw=S.r1;if(!raw||!raw.length)return null;
- const keys=Object.keys(raw[0]),f=n=>keys.find(k=>cn(k)===cn(n));
+ const keys=Object.keys(raw[0]),f=n=>fcol(keys,n);
  const sab=cur==='sab',N=bpNeed(),ids=['tm','st','due','last','sp'],K={};
  N.forEach((n,i)=>K[ids[i]]=f(n));
  const miss=N.filter((n,i)=>!K[ids[i]]);
@@ -1298,14 +1312,14 @@ async function readAct(file,needY){
  arr[0].forEach((h,j)=>{let k=String(h).trim()||'Column'+(j+1);if(keys.includes(k))k+='_'+(j+1);keys.push(k)});
  const rows=[],rn=[];
  for(let i=1;i<arr.length;i++){const a=arr[i];if(a.every(v=>v===''||v==null))continue;const o={};keys.forEach((k,j)=>o[k]=a[j]??'');rows.push(o);rn.push(rg.s.r+1+i)}
- let yl=null;const nk=keys.find(k=>cn(k)===cn('Notes'));
+ let yl=null;const nk=fcol(keys,'Notes');
  if(needY&&nk){try{yl=await yellowRows(buf,n,rn,rg.s.c+keys.indexOf(nk))}catch(e){yl=null}}
  return{rows,keys,sheet:n,yl,names:wb.SheetNames};
 }
 async function amTrain(files){
  const sets=[],msg=[];
  for(const f of files){
-  const r=await readAct(f,true),fk=n=>r.keys.find(k=>cn(k)===cn(n)),nt=fk('Notes'),by=fk('Created by'),db=fk('Debtor')||fk('Debitor'),lb=fk('المكالمات الناجحة');
+  const r=await readAct(f,true),fk=n=>fcol(r.keys,n),nt=fk('Notes'),by=fk('Created by'),db=fk('Debtor')||fk('Debitor'),lb=fk('المكالمات الناجحة');
   if(!nt){msg.push(f.name+': مفيش عمود Notes');continue}
   const items=[];let src='';
   r.rows.forEach((o,i)=>{
@@ -1335,7 +1349,7 @@ async function amTrain(files){
 const tsec=(s,end)=>{if(!s)return NaN;const p=s.split(':').map(Number);return p[0]*3600+(p[1]||0)*60+(p.length>2?p[2]:(end?59:0))};
 function actCalc(S){
  const A=S.act;if(!A||!A.rows.length)return null;
- const f=n=>A.keys.find(k=>cn(k)===cn(n)),K={on:f('Created on'),by:f('Created by'),nt:f('Notes'),db:f('Debtor')||f('Debitor')};
+ const f=n=>fcol(A.keys,n),K={on:f('Created on'),by:f('Created by'),nt:f('Notes'),db:f('Debtor')||f('Debitor')};
  const miss=[['Created on','on'],['Created by','by'],['Notes','nt']].filter(([n,k])=>!K[k]).map(x=>x[0]);
  if(miss.length)return{miss,keys:A.keys};
  const a=tsec(S.actFrom,0),b=tsec(S.actTo,1);
@@ -1477,7 +1491,7 @@ const ACT={},ATG={riyad:{bc:2040,bs:850,cc:120,cs:50},sab:{bc:1170,bs:585,cc:90,
 const AFL={cb:'المحصل',prod:'المنتج',age:'عمر الدين',state:'الحالة',hr:'الساعة',day:'اليوم'};
 const gA=b=>ACT[b]||(ACT[b]={rows:null,f:{},sort:{},from:'',to:'',avg:7,brk:45,tsort:{k:'cv',d:-1},names:{}});
 function prepA(S){
- const keys=S.keys,f=n=>keys.find(k=>cn(k)===cn(n));
+ const keys=S.keys,f=n=>fcol(keys,n);
  const K={on:f('Created on'),by:f('Created by'),nt:f('Notes'),db:f('Debtor')||f('Debitor'),tm:f('Team')||f('Sales Team')||f('Supervisor')||f('المشرف'),pr:f('Claim/التمويل-Product'),ag:f('Claim/تصنيف فئة عمر الدين - التمويل'),st:f(S.bank==='sab'?'Sub State':'Main State'),ok:f('المكالمات الناجحة')};
  const miss=[['Created on',K.on],['Created by',K.by]].filter(x=>!x[1]).map(x=>x[0]);
  if(!K.nt&&!K.ok)miss.push('Notes');
@@ -1974,7 +1988,7 @@ function qsRender(v){
 }
 /* ---- payments questions (custom) ---- */
 function payQs(){
- const R=AN.rows,fc=n=>AN.cols.find(c=>cn(c.k)===cn(n)),NM={pay:'Payment',col:'Collected By',prod:'Claim/التمويل-Product',age:'Claim/تصنيف فئة عمر الدين - التمويل',meth:'Collection Method',legal:'Claim/حالة العميل القانونية - التمويل',dt:'Date of Receipt',team:'Team'},C={};
+ const R=AN.rows,fc=n=>AN.cols.find(c=>cn(c.k)===cn(n))||AN.cols.find(c=>colFuzzy(c.k,n)),NM={pay:'Payment',col:'Collected By',prod:'Claim/التمويل-Product',age:'Claim/تصنيف فئة عمر الدين - التمويل',meth:'Collection Method',legal:'Claim/حالة العميل القانونية - التمويل',dt:'Date of Receipt',team:'Team'},C={};
  for(const k in NM)C[k]=fc(NM[k]);
  const ms=C.pay?'sum|'+C.pay.k:'count|',tot=R.reduce((s,r)=>s+(C.pay?num(r[C.pay.k]):1),0)||1,mi=(...ks)=>ks.filter(k=>!C[k]).map(k=>NM[k]).join(' ، ');
  const cat=(k,ic,q,t,types,word)=>{const o={ic,q,kind:'cat',t,pt:t==='pie'?'pie':'bar',types,miss:mi('pay',k)};if(!o.miss){const dm='cat|'+C[k].k,a=grpM(R,dm,ms).sort((x,y)=>y.v-x.v);o.dm=dm;o.m=ms;o.ins=a.length?`${word} «${a[0].k}» الأعلى بقيمة ${fmt(a[0].v)} (${(a[0].v/tot*100).toFixed(1)}% من الإجمالي، ${fmt(a[0].n)} سداد)${a.length>1?` وأقلهم «${a[a.length-1].k}» (${fmt(a[a.length-1].v)}).`:'.'}`:'لا بيانات'}else o.ins='';return o};
@@ -2214,7 +2228,8 @@ async function anPbip(st,qs){
 }
 function openAn(){AN.view='home';go('an');anRender()}
 $('anback').onclick=()=>{
- if(AN.view==='qs'){qSave();if(AN._D){Object.assign(AN,AN._D);AN._D=null}AN.view='home';odAnPickOpen();return}
+ if(AN.view==='qs'){qSave();if(AN._D){Object.assign(AN,AN._D);AN._D=null}AN.view='home';anRender();return}
+ if(AN.view==='home'&&window.OD&&OD.on){odAnPickOpen();return}
  const m={tpl:'home',build:'tpl',dash:'build'}[AN.view];if(m){AN.view=m;anRender()}else go('banks');
 };
 /* ================= اتصال اللوحة بـ Streamlit (بيانات Odoo) ================= */
@@ -2225,7 +2240,9 @@ const TKIND={pf:'pf',pay:'pay',col:'act'};                      /* تبويب ا
 const PKIND={reports:'pf',payments:'pay',activity:'act'};       /* تبويب صفحة البنك -> نوع البيانات */
 const KAR={pf:'المحفظة',pay:'السدادات',act:'النشاط'};
 function stSend(type,extra){window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:type},extra||{}),'*')}
-function odCmd(c){c.id=Date.now()+'-'+(++OD.n);stSend('streamlit:setComponentValue',{value:c,dataType:'json'})}
+OD.q=[];OD.inflight=null;OD.fl=null;
+function odPump(){if(OD.inflight||!OD.q.length)return;const c=OD.q.shift();OD.inflight=c.id;stSend('streamlit:setComponentValue',{value:c,dataType:'json'});clearTimeout(OD.fl);OD.fl=setTimeout(()=>{OD.inflight=null;odPump()},9000)}
+function odCmd(c){if(c.type==='tick'&&(OD.inflight||OD.q.length))return;c.id=Date.now()+'-'+(++OD.n);OD.q.push(c);odPump()}
 function odToast(m){const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:#0b3a3a;color:#fff;padding:10px 18px;border-radius:12px;z-index:99999;border:1px solid #d4af37;font-size:14px';document.body.appendChild(d);setTimeout(()=>d.remove(),3200)}
 async function odDecode(b64){const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));const txt=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();const d=JSON.parse(txt);return d.rows.map(a=>{const r={};d.columns.forEach((c,i)=>r[c]=a[i]);return r})}
 function odCurBank(){if($('app').classList.contains('on'))return CODE[cur]||null;if(OD.anBank&&($('an').classList.contains('on')))return OD.anBank;return null}
@@ -2262,11 +2279,17 @@ function odRefreshBars(ch){
   if(ch.includes(id)){anRender()}
   else{const el=document.querySelector('#anv .odoo[data-odbar]');if(el)odSwap(el,OD.anBank,TKIND[QX.tab])}
  }
+ else if($('an').classList.contains('on')&&['build','dash'].includes(AN.view)&&OD.anBank){
+  if(ch.includes(OD.anBank+'|'+AN.kind)){odBuilderLoad(true);anRender()}
+  else{const el=document.querySelector('#anv .odoo[data-odbar]');if(el)odSwap(el,OD.anBank,AN.kind)}
+ }
 }
 
 /* ---- تطبيق البيانات اللي وصلت على صفحات اللوحة ---- */
 function odApplyAnalysis(bank,tabs){
- const prev=QX.tab;qSave();
+ const prev=QX.tab,inQs=AN.view==='qs';
+ const snap={rows:AN.rows,cols:AN.cols,role:AN.role,name:AN.name,kind:AN.kind,raw:AN.raw,qs:AN.qs,qi:AN.qi};
+ if(inQs)qSave();
  for(const t of tabs){
   const rows=OD.data[bank+'|'+TKIND[t]]||[],m=OD.meta[bank+'|'+TKIND[t]]||{};
   QX.tab=t;qLoad();
@@ -2274,7 +2297,19 @@ function odApplyAnalysis(bank,tabs){
   else{AN.rows=null;AN.raw=null;AN.qs=null;AN.qi=0;AN.cols=[];AN.role={}}
   qSave();
  }
- QX.tab=prev;qLoad();
+ QX.tab=prev;
+ if(inQs)qLoad();else Object.assign(AN,snap);
+}
+/* بيانات صفحة "بناء الداش بورد": بتتحمّل من Odoo بدل رفع الشيت */
+function odBuilderLoad(force){
+ if(!OD.on||!OD.anBank||!['build','dash'].includes(AN.view))return false;
+ const rows=OD.data[OD.anBank+'|'+AN.kind],m=OD.meta[OD.anBank+'|'+AN.kind]||{};
+ if(!rows||!rows.length)return false;
+ if(AN.rows&&!force&&String(AN.name).startsWith('Odoo ·')&&AN._ov===m.v)return false;
+ if(AN.rows&&!force&&!String(AN.name).startsWith('Odoo ·'))return false;      /* شيت اتحمّل يدوياً: نسيبه */
+ AN.name='Odoo · '+OD.anBank+' · '+(m.updated||'');AN.raw=rows;anPrep(AN.kind,rows);AN._ov=m.v;
+ if(!AN.spec||force)AN.spec=null;
+ return true;
 }
 function odApply(bank,kind){
  const bk=BKEY[bank],rows=OD.data[bank+'|'+kind]||[],m=OD.meta[bank+'|'+kind]||{};
@@ -2299,9 +2334,10 @@ function odAnPickOpen(){
  go('anpick');
 }
 function odPickBank(code){
+ if(OD.anBank!==code){AN.rows=null;AN.raw=null;AN.spec=null;AN.edit=false;AN._D=null;AN._ov=null}
  OD.anBank=code;odEnsure(code,['pf','pay','act']);
  odApplyAnalysis(code,['pf','pay','col']);
- QX.tab=QX.tab||'pf';qLoad();AN.view='qs';go('an');anRender();
+ AN.view='home';go('an');anRender();
 }
 
 /* ---- نافذة اختيار القالب والفترة ---- */
@@ -2338,19 +2374,48 @@ function odModalRender(){
  };
 }
 
+/* ---- الثيمات ---- */
+function odTheme(P){
+ const t=P.theme||{};let st=document.getElementById('odtheme');
+ if(!t.css){if(st)st.remove();document.documentElement.removeAttribute('data-theme');OD.themeName='default';return}
+ if(!st){st=document.createElement('style');st.id='odtheme';document.head.appendChild(st)}
+ if(st.textContent!==t.css)st.textContent=t.css;
+ document.documentElement.setAttribute('data-theme',t.name);OD.themeName=t.name;
+}
+function odOpenThemes(){
+ const P=OD.args||{},cur=(P.theme||{}).name||'default';let el=$('odthm');if(el)el.remove();
+ el=document.createElement('div');el.id='odthm';el.className='odov';
+ el.innerHTML='<div class="md"><h3>🎨 اختيار الثيم</h3><div class="sub">الثيم بيتطبق على كل الصفحات.</div><div class="tg">'+(P.themes||[]).map(t=>`<div class="tc ${t.k===cur?'on':''}" data-th="${t.k}"><div class="sw" style="background:${t.light?t.bg:'linear-gradient(135deg,'+t.bg+','+t.a+')'}"><i style="background:${t.a}"></i><i style="background:${t.b}"></i></div><span>${t.emoji} ${esc(t.label)}</span></div>`).join('')+'</div><div class="ac"><button id="odthx">إغلاق</button></div></div>';
+ document.body.appendChild(el);
+ $('odthx').onclick=()=>el.remove();el.onclick=e=>{if(e.target===el)el.remove()};
+ el.querySelectorAll('[data-th]').forEach(c=>c.onclick=()=>{odCmd({type:'theme',name:c.dataset.th});el.remove()});
+}
+
+/* ---- أيقونة القالب جنب اسم البنك ---- */
+function odHeadIcons(){
+ const P=OD.args||{};if(!P.isAdmin)return;
+ const mk=(id,after,bank,kind)=>{let b=$(id);if(!b){if(!after)return;b=document.createElement('button');b.id=id;b.className='rb odtp';b.textContent='🧩';b.title='اختيار قالب التصدير';after.insertAdjacentElement('afterend',b)}
+  b.style.display=kind?'':'none';if(kind){b.onclick=()=>odOpenPicker(bank,kind);b.title='اختيار قالب '+KAR[kind]+' — '+((P.names||{})[bank]||bank)}};
+ if($('app').classList.contains('on')){mk('odtpl',$('bname'),CODE[cur],PKIND[tab])}
+ if($('an').classList.contains('on')&&OD.anBank){const h=$('anh');if(h)mk('odtpl2',h,OD.anBank,AN.view==='qs'?TKIND[QX.tab]:(['build','dash'].includes(AN.view)?AN.kind:null))}
+}
+
 /* ---- استقبال البيانات من Streamlit ---- */
 async function odRender(a){
  const P=a.payload||{};OD.args=P;
  stSend('streamlit:setFrameHeight',{height:P.height||1000});
+ if(OD.inflight&&P.ack===OD.inflight){OD.inflight=null;clearTimeout(OD.fl);setTimeout(odPump,0)}
+ odTheme(P);
  if(!OD.on){OD.on=true;odBoot()}
  if(P.templates){OD.tpl=P.templates;OD.tplAsk=true}
- const ch=[];
+ const ch=[],needs=[];
  for(const bank in (P.sets||{}))for(const kind in P.sets[bank]){
   const m=P.sets[bank][kind],id=bank+'|'+kind;
   if(m.b64){const rows=await odDecode(m.b64);m.b64='';OD.data[id]=rows;OD.ver[id]=m.v;delete OD.needSent[id];OD.meta[id]=m;odApply(bank,kind);ch.push(id)}
-  else{OD.meta[id]=m;if(m.v&&OD.ver[id]!==m.v&&!OD.needSent[id]){OD.needSent[id]=1;odCmd({type:'need',bank:bank,kind:kind})}}
+  else{OD.meta[id]=m;if(m.v&&OD.ver[id]!==m.v&&(!OD.needSent[id]||Date.now()-OD.needSent[id]>15000)){OD.needSent[id]=Date.now();needs.push({bank:bank,kind:kind})}}
  }
- odRefreshBars(ch);
+ if(needs.length)odCmd({type:'need',items:needs});
+ odRefreshBars(ch);odHeadIcons();
  if(OD.modal)odModalRender();
 }
 function odOnMessage(ev){const d=ev.data;if(!d||d.type!=='streamlit:render')return;OD.chain=OD.chain.then(()=>odRender(d.args||{})).catch(e=>{console.error(e);odToast('خطأ في عرض بيانات Odoo: '+((e&&e.message)||e))})}
@@ -2361,6 +2426,14 @@ function odBoot(){
  document.querySelectorAll('.bcard[data-b]').forEach(c=>{const b=c.dataset.b;if(b==='an')return;if(!(P.banks||[]).includes(CODE[b]))c.style.display='none'});
  document.body.insertAdjacentHTML('beforeend','<div id="anpick" class="screen"><button class="back" id="anpickback">← رجوع</button><h1 class="gtxt">Analysis</h1><p>اختر البنك لتحميل بياناته من Odoo</p><div class="row" id="anrow"></div></div>');
  $('anpickback').onclick=()=>go('banks');
+ const _rt=renderTabs;renderTabs=function(){_rt();odHeadIcons()};
+ const _rp=renderPage;renderPage=function(){_rp();odHeadIcons()};
+ const _ar=anRender;anRender=function(){
+  if(OD.anBank&&['build','dash'].includes(AN.view))odBuilderLoad(false);
+  _ar();
+  if(OD.anBank){const hh=$('anh');if(hh)hh.textContent+=' — '+((OD.args.names||{})[OD.anBank]||OD.anBank);
+   if(['build','dash'].includes(AN.view)){const v=$('anv');if(v&&!v.querySelector('.odoo[data-odbar]')){const d=document.createElement('div');d.innerHTML=odBarHtml(OD.anBank,AN.kind);const b=d.firstElementChild;v.insertBefore(b,v.firstChild);odBind(b)}}}
+  odHeadIcons()};
  const _ob=openBank;openBank=function(b){_ob(b);odEnsure(CODE[b],['pf','pay','act'])};
  openAn=function(){AN.view='home';odAnPickOpen()};
  const addBar=()=>{if(!$('app').classList.contains('on'))return;const pg=$('page'),k=PKIND[tab],bank=CODE[cur];if(!pg||!k||!bank)return;
@@ -2368,8 +2441,9 @@ function odBoot(){
   const d=document.createElement('div');d.innerHTML=odBarHtml(bank,k);const bar=d.firstElementChild;pg.insertBefore(bar,pg.firstChild);odBind(bar)};
  new MutationObserver(addBar).observe($('page'),{childList:true});
  const fab=document.createElement('div');fab.id='odfab';
- fab.innerHTML=P.canRefresh?'<button id="odfr" title="تحديث البيانات من Odoo">🔄 <span>تحديث من Odoo</span></button>':'';
+ fab.innerHTML=(P.canRefresh?'<button id="odfr" title="تحديث البيانات من Odoo">🔄 <span>تحديث من Odoo</span></button>':'')+'<button id="odft" title="تغيير الثيم">🎨 <span>الثيم</span></button>';
  document.body.appendChild(fab);
+ $('odft').onclick=odOpenThemes;
  if($('odfr'))$('odfr').onclick=()=>{odCmd({type:'refresh',bank:odCurBank()});odToast('🔄 جاري طلب التحديث من Odoo…')};
  if(P.logo){const m=document.createElement('div');m.id='brandmark';m.innerHTML='<img alt="" src="data:image/png;base64,'+P.logo+'"><b>إجادة</b>';document.body.appendChild(m)}
  setInterval(()=>odCmd({type:'tick'}),60000);

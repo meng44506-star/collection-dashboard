@@ -39,6 +39,7 @@ def make_st(secrets, session, form_ok=False, form_vals=None, cmd=None, calls=Non
     vals = form_vals or {}
     st.text_input.side_effect = lambda label, **k: vals.get(label, "")
     st.multiselect.return_value = []
+    st.selectbox.side_effect = lambda label, options, index=0, **k: options[index]
     st.checkbox.return_value = False
     components = MagicMock()
     calls = calls if calls is not None else []
@@ -276,6 +277,41 @@ def test_stale_data_is_flagged_and_refreshed():
     assert m["stale"] is True and m["updated"] == "old"               # القديم بيتعرض فوراً بتحذير
     time.sleep(0.5)
     assert seen                                                       # والتحديث اتبدأ في الخلفية
+
+
+def test_theme_command_and_payload():
+    import ui
+    seeded_hub()
+    s = sess("boss")
+    run(SEC(), s, cmd={"id": "th1", "type": "theme", "name": "ocean"})
+    assert s["theme"] == "ocean"
+    out, st, comp = run(SEC(), s)
+    p = payload(comp)
+    assert p["theme"]["name"] == "ocean" and "html[data-theme]" in p["theme"]["css"]
+    assert len(p["themes"]) == 11 and any(t["k"] == "clean" and t["light"] for t in p["themes"])
+    run(SEC(), s, cmd={"id": "th2", "type": "theme", "name": "<script>"})            # اسم ثيم غلط بيتجاهل
+    assert s["theme"] == "ocean"
+    assert any("EJADA" in str(c) for c in st.markdown.call_args_list)                 # كارت الإعدادات في القايمة الجانبية
+    assert len(ui.THEMES) == 11
+
+
+def test_ack_is_returned_and_unknown_command_ignored():
+    seeded_hub()
+    s = sess("boss")
+    run(SEC(), s, cmd={"id": "zz-1", "type": "whatever"})
+    out, st, comp = run(SEC(), s)
+    assert payload(comp)["ack"] == "zz-1"
+
+
+def test_need_accepts_batched_items():
+    seeded_hub()
+    s = sess("boss", sel={"RIB|pf": {"tpl": None, "from": None, "to": None}, "SAB|pf": {"tpl": None, "from": None, "to": None}})
+    run(SEC(), s)
+    out, st, comp = run(SEC(), s)
+    assert "b64" not in payload(comp)["sets"]["RIB"]["pf"]
+    run(SEC(), s, cmd={"id": "n9", "type": "need", "items": [{"bank": "RIB", "kind": "pf"}, {"bank": "SAB", "kind": "pf"}]})
+    out, st, comp = run(SEC(), s)
+    assert "b64" in payload(comp)["sets"]["RIB"]["pf"] and "b64" in payload(comp)["sets"]["SAB"]["pf"]
 
 
 def test_expired_and_disabled_sessions():

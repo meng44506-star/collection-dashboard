@@ -17,18 +17,40 @@ import streamlit.components.v1 as components
 import core
 import ui
 
-st.set_page_config(page_title="إجادة | لوحة التحصيل", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="إجادة | لوحة التحصيل", page_icon="📊", layout="wide", initial_sidebar_state="collapsed")
 HERE = os.path.dirname(os.path.abspath(__file__))
 BN = {"RIB": "بنك الرياض (RIB)", "SAB": "بنك ساب (SAB)"}
 TAB = {"pf": "pf", "pay": "pay", "act": "col"}          # نوع البيانات -> تبويب اللوحة
 V_DASH, V_USERS, V_SYS, V_DIAG, V_LOG = "📊 لوحة التحصيل", "👥 إدارة المستخدمين", "🔌 حالة النظام والاتصال", "🔬 تشخيص البنوك", "📜 سجل النشاط"
 
-REQUIRED_VERSION = 8
+REQUIRED_VERSION = 9
 if getattr(core, "APP_VERSION", 0) < REQUIRED_VERSION or not hasattr(ui, "LOGIN_CSS"):
     st.error("⚠️ ملفات التطبيق على GitHub مش متحدّثة مع بعض: ملف core.py (أو ui.py) قديم. "
              "ارفع كل ملفات النسخة الجديدة (app.py و core.py و ui.py و dashboard.html و logo.png) ثم اعمل Reboot app.")
     st.stop()
-st.markdown(ui.GLOBAL_CSS, unsafe_allow_html=True)
+def apply_theme(name):
+    if ui.theme_ok(name):
+        st.session_state["theme"] = name
+        try:
+            st.query_params["theme"] = name          # عشان الاختيار يفضل محفوظ في الرابط
+        except Exception:                            # noqa: BLE001
+            pass
+
+
+def current_theme():
+    t = st.session_state.get("theme")
+    if not ui.theme_ok(t):
+        try:
+            q = st.query_params.get("theme")
+        except Exception:                            # noqa: BLE001
+            q = None
+        t = q if ui.theme_ok(q) else "default"
+        st.session_state["theme"] = t
+    return t
+
+
+THEME = current_theme()
+st.markdown(ui.global_css(THEME), unsafe_allow_html=True)
 LOGO = ui.logo_b64()
 
 
@@ -74,7 +96,7 @@ def app_cfg():
         "refresh_time": rt if core.valid_hhmm(rt) else "06:00",
         "refresh_minutes": _int(a.get("refresh_minutes"), 0),          # 0 = مرة يومياً، غير كده = كل N دقيقة
         "banks": [str(b) for b in a.get("banks", ["RIB", "SAB"])],
-        "prune": bool(a.get("prune", True)),
+        "prune": bool(a.get("prune", False)),
         "height": _int(a.get("height"), 1000) or 1000,
         "session_hours": float(a.get("session_hours", 12)),
         "tz": core.get_tz(a.get("tz_hours", 3)),
@@ -186,15 +208,22 @@ banks = core.user_banks(me, C["banks"])
 
 # ----------------------------------------------------------------- الشريط الجانبي
 with st.sidebar:
-    st.markdown(ui.sidebar_brand(LOGO), unsafe_allow_html=True)
-    st.markdown("**👤 %s%s**" % (me_name, " (مدير)" if admin else ""))
-    if st.button("خروج"):
+    st.markdown(ui.sidebar_header(LOGO, me_name, admin, banks, BN), unsafe_allow_html=True)
+    st.markdown('<div class="sbx-h">القائمة</div>', unsafe_allow_html=True)
+    views = [V_DASH] + ([V_USERS, V_SYS, V_DIAG, V_LOG] if admin else [])
+    view = st.radio("القسم", views, label_visibility="collapsed") if len(views) > 1 else views[0]
+    with st.expander("🎨 الألوان والثيمات"):
+        _names = list(ui.THEMES)
+        _pick = st.selectbox("الثيم", _names, index=_names.index(THEME),
+                             format_func=lambda k: ui.THEMES[k]["emoji"] + " " + ui.THEMES[k]["label"], label_visibility="collapsed")
+        st.markdown('<div class="sbx-sw"></div>', unsafe_allow_html=True)
+        if _pick != THEME:
+            apply_theme(_pick)
+            st.rerun()
+    if st.button("🚪 تسجيل الخروج"):
         HUB.audit(me_name, "logout")
         st.session_state.clear()
         st.rerun()
-    st.divider()
-    views = [V_DASH] + ([V_USERS, V_SYS, V_DIAG, V_LOG] if admin else [])
-    view = st.radio("القسم", views) if len(views) > 1 else views[0]
 
 odoo = secret("odoo", {}) or {}
 
@@ -275,11 +304,6 @@ if not banks:
     st.stop()
 
 limit = 0
-if admin:
-    with st.sidebar:
-        limit = int(st.number_input("🧪 وضع تجربة: عدد الصفوف (0 = كل البيانات)", min_value=0, value=0, step=1000))
-        if limit:
-            st.warning("وضع تجربة: أول %s صف فقط من كل نوع." % format(limit, ","))
 
 can_refresh = bool(me.get("can_refresh", True)) or admin
 KS = C["kinds"]
@@ -359,7 +383,11 @@ def handle(cmd):
             st.session_state["tpl_nonce"] = st.session_state.get("tpl_nonce", 0) + 1
         changed = True
     elif t == "need":
-        sent.pop("%s|%s" % (cmd.get("bank"), cmd.get("kind")), None)
+        for it in (cmd.get("items") or [{"bank": cmd.get("bank"), "kind": cmd.get("kind")}]):
+            sent.pop("%s|%s" % (it.get("bank"), it.get("kind")), None)
+        changed = True
+    elif t == "theme" and ui.theme_ok(cmd.get("name")):
+        apply_theme(cmd["name"])
         changed = True
     return changed
 
@@ -400,14 +428,15 @@ def build_payload():
         except core.OdooError as ex:
             tpl = {"error": str(ex)}
     return {"banks": banks, "names": BN, "isAdmin": admin, "canRefresh": can_refresh, "logo": LOGO, "height": C["height"],
-            "sets": sets, "templates": tpl}
+            "sets": sets, "templates": tpl, "ack": st.session_state.get("last_cmd"),
+            "theme": {"name": THEME, "css": ui.dash_theme_css(THEME)}, "themes": ui.themes_payload()}
 
 
 val = EJADA(payload=build_payload(), key="dash", default=None)
 if isinstance(val, dict) and val.get("id") and val.get("id") != st.session_state.get("last_cmd"):
     st.session_state["last_cmd"] = val["id"]
-    if handle(val):
-        st.rerun()
+    handle(val)
+    st.rerun()                      # دايماً بنعيد الرسم عشان اللوحة تستلم "ack" وتبعت الأمر اللي بعده
 
 # طول ما فيه سحب شغال: نعيد الرسم كل ثانية ونصف عشان شريط التقدم يتحدّث
 if any(HUB.running(make_key(_i.split("|")[0], _i.split("|")[1], _s)) for _i, _s in sel.items()
