@@ -24,7 +24,7 @@ import traceback
 import xmlrpc.client
 from collections import deque
 
-APP_VERSION = 9   # بيزيد مع كل تحديث؛ app.py بيتأكد إن core.py من نفس الإصدار
+APP_VERSION = 10   # بيزيد مع كل تحديث؛ app.py بيتأكد إن core.py من نفس الإصدار
 MODEL = "crm.lead"                 # المطالبات / المحفظة
 TYPE_MODEL = "res.lead.type"       # Portfolio Type
 TYPE_FIELD = "lead_type_id"

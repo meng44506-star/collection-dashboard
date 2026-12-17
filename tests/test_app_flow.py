@@ -31,7 +31,7 @@ def make_st(secrets, session, form_ok=False, form_vals=None, cmd=None, calls=Non
     st.rerun.side_effect = Rerun
     st.cache_resource = lambda f: f
     st.cache_data = lambda *a, **k: (lambda f: f) if not (a and callable(a[0])) else a[0]
-    st.radio.side_effect = lambda label, options, **k: options[0] if not session.get("_pick") else session["_pick"].get(label, options[0])
+    st.radio.side_effect = lambda label, options, index=0, **k: options[index] if not session.get("_pick") else session["_pick"].get(label, options[index])
     st.number_input.return_value = 0
     st.button.side_effect = lambda label, *a, **k: False
     st.columns.side_effect = lambda spec, **k: [MagicMock() for _ in (range(spec) if isinstance(spec, int) else spec)]
@@ -39,6 +39,9 @@ def make_st(secrets, session, form_ok=False, form_vals=None, cmd=None, calls=Non
     vals = form_vals or {}
     st.text_input.side_effect = lambda label, **k: vals.get(label, "")
     st.multiselect.return_value = []
+    st.tabs.side_effect = lambda labels: [MagicMock() for _ in labels]
+    st.file_uploader.return_value = None
+    st.text_area.side_effect = lambda label, **k: ''
     st.selectbox.side_effect = lambda label, options, index=0, **k: options[index]
     st.checkbox.return_value = False
     components = MagicMock()
@@ -64,6 +67,7 @@ def run(secrets, session, **kw):
     sys.modules["streamlit"] = mod
     sys.modules["streamlit.components"] = mod.components
     sys.modules["streamlit.components.v1"] = comp
+    sys.modules.pop("banking_page", None)          # بيربط st وقت الاستيراد، فنعيده مع كل تشغيل وهمي
     try:
         runpy.run_path(os.path.join(ROOT, "app.py"), run_name="__main__")
         out = "done"
@@ -153,12 +157,13 @@ def test_admin_has_admin_sections():
     p = payload(comp)
     assert out == "done" and p["isAdmin"] is True and p["banks"] == ["RIB", "SAB"]
     opts = [c for c in st.radio.call_args_list if c[0][0] == "القسم"][0][0][1]
-    assert len(opts) == 5
-    for v in (1, 2, 3, 4):
+    assert len(opts) == 6 and "🏦 Banking" in opts
+    for v in (1, 2, 3, 4, 5):
         s["_pick"] = {"القسم": opts[v]}
         calls = []
         out, st2, comp2 = run(SEC(), s, calls=calls)
-        assert out == "stop" and not calls
+        assert out == "stop"
+        assert bool(calls) == (opts[v] == "🏦 Banking")             # صفحة Banking بس هي اللي بتعرض مشهد 3D
 
 
 def test_pull_command_starts_jobs_once():
@@ -312,6 +317,25 @@ def test_need_accepts_batched_items():
     run(SEC(), s, cmd={"id": "n9", "type": "need", "items": [{"bank": "RIB", "kind": "pf"}, {"bank": "SAB", "kind": "pf"}]})
     out, st, comp = run(SEC(), s)
     assert "b64" in payload(comp)["sets"]["RIB"]["pf"] and "b64" in payload(comp)["sets"]["SAB"]["pf"]
+
+
+def test_banking_page_renders_for_admin_only():
+    seeded_hub()
+    s = sess("boss", _pick={"القسم": "🏦 Banking"})
+    out, st, comp = run(SEC(), s)
+    assert out == "stop"
+    p = payload(comp)
+    assert p["height"] == 690 and p["selected"] == "maryam" and set(p) >= {"statuses", "badges", "selected"}
+    # كليك على موظف داخل البنك 3D بيفتح مكتبه
+    for emp in ("omar", "abqarino", "designer", "maryam"):
+        s["_pick"] = {"القسم": "🏦 Banking"}
+        out, st, comp = run(SEC(), s, cmd={"type": "select", "id": emp, "t": time.time()})
+        assert out == "stop" and s["bank_sel"] == emp
+        out, st, comp = run(SEC(), s)                                   # الرسم اللي بعده بيعكس الموظف المختار
+        assert payload(comp)["selected"] == emp
+    # المشرف العادي ما يشوفش القسم
+    out, st, comp = run(SEC(), sess("sup"))
+    assert not any(c[0][0] == "القسم" for c in st.radio.call_args_list)
 
 
 def test_expired_and_disabled_sessions():
