@@ -24,7 +24,7 @@ TAB = {"pf": "pf", "pay": "pay", "act": "col"}          # نوع البيانا�
 V_BANK = "🏦 Banking"
 V_DASH, V_USERS, V_SYS, V_DIAG, V_LOG = "📊 لوحة التحصيل", "👥 إدارة المستخدمين", "🔌 حالة النظام والاتصال", "🔬 تشخيص البنوك", "📜 سجل النشاط"
 
-REQUIRED_VERSION = 10
+REQUIRED_VERSION = 11
 if getattr(core, "APP_VERSION", 0) < REQUIRED_VERSION or not hasattr(ui, "LOGIN_CSS"):
     st.error("⚠️ ملفات التطبيق على GitHub مش متحدّثة مع بعض: ملف core.py (أو ui.py) قديم. "
              "ارفع كل ملفات النسخة الجديدة (app.py و core.py و ui.py و dashboard.html و logo.png) ثم اعمل Reboot app.")
@@ -213,7 +213,10 @@ with st.sidebar:
     st.markdown(ui.sidebar_header(LOGO, me_name, admin, banks, BN), unsafe_allow_html=True)
     st.markdown('<div class="sbx-h">القائمة</div>', unsafe_allow_html=True)
     views = [V_DASH] + ([V_BANK, V_USERS, V_SYS, V_DIAG, V_LOG] if admin else [])
-    view = st.radio("القسم", views, label_visibility="collapsed") if len(views) > 1 else views[0]
+    _pn = st.session_state.pop("pending_nav", None)          # تنقّل جاي من الواجهة الرئيسية (أيقونة Banking مثلاً)
+    if _pn in views:
+        st.session_state["nav_view"] = _pn
+    view = st.radio("القسم", views, key="nav_view", label_visibility="collapsed") if len(views) > 1 else views[0]
     with st.expander("🎨 الألوان والثيمات"):
         _names = list(ui.THEMES)
         _pick = st.selectbox("الثيم", _names, index=_names.index(THEME),
@@ -234,7 +237,7 @@ if admin and view != V_DASH:
     st.session_state["sent"] = {}
     if view == V_BANK:
         import banking_page
-        banking_page.render(secret, BANK3D, logo=LOGO, tz_hours=float((secret("app", {}) or {}).get("tz_hours", 3)))
+        banking_page.render(secret, BANK3D, logo=LOGO, tz_hours=float((secret("app", {}) or {}).get("tz_hours", 3)), home_view=V_DASH)
         st.stop()
     if view == V_USERS:
         st.header("👥 إدارة المستخدمين")
@@ -391,6 +394,11 @@ def handle(cmd):
     elif t == "need":
         for it in (cmd.get("items") or [{"bank": cmd.get("bank"), "kind": cmd.get("kind")}]):
             sent.pop("%s|%s" % (it.get("bank"), it.get("kind")), None)
+        changed = True
+    elif t == "nav" and admin and cmd.get("view") == "bank":
+        st.session_state["pending_nav"] = V_BANK
+        if cmd.get("emp") in ("maryam", "abqarino", "omar", "designer"):
+            st.session_state["bank_sel"] = cmd["emp"]
         changed = True
     elif t == "theme" and ui.theme_ok(cmd.get("name")):
         apply_theme(cmd["name"])

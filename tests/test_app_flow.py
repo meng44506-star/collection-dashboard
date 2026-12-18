@@ -31,7 +31,7 @@ def make_st(secrets, session, form_ok=False, form_vals=None, cmd=None, calls=Non
     st.rerun.side_effect = Rerun
     st.cache_resource = lambda f: f
     st.cache_data = lambda *a, **k: (lambda f: f) if not (a and callable(a[0])) else a[0]
-    st.radio.side_effect = lambda label, options, index=0, **k: options[index] if not session.get("_pick") else session["_pick"].get(label, options[index])
+    st.radio.side_effect = lambda label, options, index=0, key=None, **k: (session[key] if key and session.get(key) in options else (options[index] if not session.get("_pick") else session["_pick"].get(label, options[index])))
     st.number_input.return_value = 0
     st.button.side_effect = lambda label, *a, **k: False
     st.columns.side_effect = lambda spec, **k: [MagicMock() for _ in (range(spec) if isinstance(spec, int) else spec)]
@@ -336,6 +336,20 @@ def test_banking_page_renders_for_admin_only():
     # المشرف العادي ما يشوفش القسم
     out, st, comp = run(SEC(), sess("sup"))
     assert not any(c[0][0] == "القسم" for c in st.radio.call_args_list)
+
+
+def test_home_nav_to_banking_with_employee():
+    seeded_hub()
+    s = sess("boss")
+    out, st, comp = run(SEC(), s, cmd={"type": "nav", "view": "bank", "emp": "omar", "id": "n1"})
+    assert out == "rerun" and s["pending_nav"] == "🏦 Banking" and s["bank_sel"] == "omar"
+    out, st, comp = run(SEC(), s)                                        # بعد إعادة الرسم: صفحة Banking مفتوحة والموظف المختار ظاهر
+    assert s.get("nav_view") == "🏦 Banking" and "pending_nav" not in s
+    assert out == "stop" and payload(comp)["selected"] == "omar" and payload(comp)["height"] == 690
+    # المشرف العادي ما يقدرش يروح لـ Banking حتى لو بعت الأمر
+    s2 = sess("sup2")
+    run(SEC(), s2, cmd={"type": "nav", "view": "bank", "id": "n2"})
+    assert "pending_nav" not in s2
 
 
 def test_expired_and_disabled_sessions():

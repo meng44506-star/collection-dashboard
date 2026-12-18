@@ -109,12 +109,15 @@ def schedule_email(store, project, to_text, cc_text, subject, body, send_at_loca
 
 
 # ---------------------------------------------------------------- الواجهة
-def render(sec, bank_comp, logo="", me_name="", tz_hours=3):
+def render(sec, bank_comp, logo="", me_name="", tz_hours=3, home_view=None):
     tz = dt.timezone(dt.timedelta(hours=tz_hours))
     sel = st.session_state.get("bank_sel", "maryam")
     svc = available(sec)
     inbox = st.session_state.get("bank_inbox") or []
     badges = {"maryam": sum(1 for m in inbox if not m.get("read"))}
+    if home_view and st.button("🏠 الرئيسية"):
+        st.session_state["pending_nav"] = home_view
+        st.rerun()
     st.markdown("<h2 style='margin:0'>🏦 Banking — بنك إجادة الدولي</h2>", unsafe_allow_html=True)
     st.caption("بنك افتراضي بموظفين AI: اضغط على أي موظف داخل البنك (أو اخترهم من تحت) لتفتح مكتبه وتديله مهمة.")
     val = bank_comp(payload={"height": 690, "statuses": statuses(), "badges": badges, "selected": sel, "logo": logo}, key="bank3d", default=None)

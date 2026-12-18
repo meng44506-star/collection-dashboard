@@ -470,6 +470,27 @@ select.s{padding:9px 14px;border-radius:10px;border:1px solid var(--a);backgroun
 .odov .tc .sw i{position:absolute;bottom:6px;width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.8)}
 .odov .tc .sw i:nth-child(1){inset-inline-start:8px}.odov .tc .sw i:nth-child(2){inset-inline-start:30px}
 .odtp{padding:4px 12px !important;margin-inline-start:8px}
+#home{background:radial-gradient(circle at 50% 25%,#10305f,#050c1c);align-items:center;justify-content:center;padding:0;overflow:hidden}
+#hstage{position:relative;width:min(100vw,calc(100vh*16/9));aspect-ratio:16/9;--u:1px}
+#himg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:calc(14*var(--u));box-shadow:0 30px 90px rgba(0,0,0,.65);user-select:none;-webkit-user-drag:none}
+.hs{position:absolute;cursor:pointer;border-radius:calc(22*var(--u));transition:box-shadow .25s,background .25s}
+.hs:hover{box-shadow:0 0 0 calc(3*var(--u)) rgba(212,175,55,.85),0 0 calc(34*var(--u)) rgba(212,175,55,.5);background:rgba(212,175,55,.07)}
+.htile{position:absolute;border:1px solid rgba(150,205,255,.8);border-radius:calc(26*var(--u));overflow:hidden;cursor:pointer;color:#fff;font-family:inherit;
+ background:linear-gradient(165deg,#1f57a3 0%,#0f3470 55%,#0a2552 100%);
+ box-shadow:0 0 calc(26*var(--u)) rgba(80,160,255,.6),inset 0 0 calc(20*var(--u)) rgba(150,205,255,.28),0 calc(10*var(--u)) calc(24*var(--u)) rgba(0,0,0,.45);
+ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(3*var(--u));transition:transform .22s,box-shadow .22s;animation:htPulse 3.6s ease-in-out infinite}
+.htile:nth-of-type(2){animation-delay:-.9s}.htile:nth-of-type(3){animation-delay:-1.8s}.htile:nth-of-type(4){animation-delay:-2.7s}
+.htile:hover{transform:translateY(calc(-8*var(--u))) scale(1.05);box-shadow:0 0 calc(46*var(--u)) rgba(120,200,255,.95),inset 0 0 calc(26*var(--u)) rgba(170,220,255,.45),0 calc(16*var(--u)) calc(30*var(--u)) rgba(0,0,0,.5)}
+.htile:active{transform:scale(.97)}
+.htile::after{content:"";position:absolute;top:0;left:0;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);transform:translateX(-160%) skewX(-18deg);animation:htShine 5s ease-in-out infinite}
+.htile svg{width:calc(46*var(--u));height:calc(46*var(--u));filter:drop-shadow(0 0 calc(6*var(--u)) rgba(150,210,255,.9))}
+.htile b{font-size:calc(21*var(--u));font-weight:800;line-height:1.1}
+.htile small{font-size:calc(15*var(--u));color:#c3dcff}
+@keyframes htPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.14)}}
+@keyframes htShine{0%,55%{transform:translateX(-160%) skewX(-18deg)}85%,100%{transform:translateX(380%) skewX(-18deg)}}
+.vcard{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;width:200px;height:170px;border-radius:20px;border:1px solid var(--line2,rgba(212,175,55,.45));background:var(--pn,linear-gradient(160deg,rgba(255,255,255,.08),rgba(0,0,0,.4)));cursor:pointer;transition:transform .2s,box-shadow .2s;color:var(--txt,#fff)}
+.vcard:hover{transform:translateY(-6px);box-shadow:0 14px 36px rgba(212,175,55,.3)}
+.vcard i{font-style:normal;font-size:46px}.vcard b{font-size:19px}
 </style>
 
 
@@ -536,7 +557,7 @@ select.s{padding:9px 14px;border-radius:10px;border:1px solid var(--a);backgroun
 <!-- BANK APP -->
 <div id="app" class="screen">
   <button class="pdfb" id="pdfb" title="إضافة صفحات وتحميل PDF"></button>
-  <div class="top"><div id="logo"></div><h2 id="bname" class="gtxt"></h2><button class="back" id="back">← رجوع للبنوك</button></div>
+  <div class="top"><div id="logo"></div><h2 id="bname" class="gtxt"></h2><button class="back" id="back">← الرئيسية</button></div>
   <div class="shell"><div class="side" id="tabs"></div><div class="main"><div class="page" id="page"></div></div></div>
 </div>
 
@@ -571,7 +592,7 @@ function go(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remo
 
 /* banks */
 document.querySelectorAll('.bcard').forEach(c=>c.onclick=()=>c.dataset.b==='an'?openAn():openBank(c.dataset.b));
-$('back').onclick=()=>go('banks');
+$('back').onclick=()=>go('home');
 function openBank(b){
   cur=b;tab='reports';
   $('app').className='screen '+b+' '+MODE;
@@ -2327,11 +2348,43 @@ function odEnsure(bank,kinds){
 }
 
 /* ---- اختيار البنك في Analysis ---- */
-function odAnPickOpen(){
- const P=OD.args||{};const row=$('anrow');
+function odBankPick(title,sub,cb){
+ const P=OD.args||{};OD.pk={title:title,sub:sub,cb:cb};OD.pkStep=1;
+ $('anpickh').textContent=title;$('anpickp').textContent=sub;
+ const row=$('anrow');
  row.innerHTML=(P.banks||[]).map(code=>{const bk=BKEY[code];if(!bk)return'';return `<div class="bcard ${bk}" data-pb="${code}"><div class="lgw"><img class="bl" src="${LOGO[bk]}" alt=""></div><h2>${esc(BANKS[bk].n)}</h2><small>${code}</small></div>`}).join('');
- row.querySelectorAll('[data-pb]').forEach(c=>c.onclick=()=>odPickBank(c.dataset.pb));
+ row.querySelectorAll('[data-pb]').forEach(c=>c.onclick=()=>cb(c.dataset.pb));
  go('anpick');
+}
+function odAnPickOpen(){odBankPick('Analysis','اختر البنك لتحميل بياناته من Odoo',odPickBank)}
+function odOpenBankTab(code,k){const b=BKEY[code];if(!b)return;openBank(b);tab=k;rview=null;renderTabs();renderPage()}
+function odViewTiles(code){
+ OD.pkStep=2;$('anpickh').textContent='العرض — '+(((OD.args||{}).names||{})[code]||code);$('anpickp').textContent='اختر الصفحة';
+ const V=[['payments','💰','السدادات'],['activity','📞','النشاط'],['summary','📋','ملخص التقرير']];
+ const row=$('anrow');row.innerHTML=V.map(v=>`<div class="vcard" data-vk="${v[0]}"><i>${v[1]}</i><b>${v[2]}</b></div>`).join('');
+ row.querySelectorAll('[data-vk]').forEach(c=>c.onclick=()=>odOpenBankTab(code,c.dataset.vk));
+}
+const HOME_HTML=`<div id="home" class="screen"><div id="hstage"><img id="himg" src="home.jpg" alt="International Bank">
+<div class="hs" data-emp="maryam" title="مريم — السكرتيرة التنفيذية" style="left:17%;top:6%;width:18.5%;height:35%"></div>
+<div class="hs" data-emp="abqarino" title="عبقرينو — مهندس الأتمتة" style="left:68%;top:6%;width:17.5%;height:36%"></div>
+<div class="hs" data-emp="omar" title="عمر — كاتب المراسلات" style="left:8%;top:42%;width:19.5%;height:41%"></div>
+<div class="hs" data-emp="designer" title="الديزاينر — التحليل البصري" style="left:73.5%;top:42%;width:20.5%;height:42%"></div>
+<button class="htile" data-go="analysis" style="left:25.25%;top:83.3%;width:11.1%;height:13.8%"><svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="27" width="6" height="14"/><rect x="15" y="19" width="6" height="22"/><rect x="25" y="11" width="6" height="30"/><circle cx="38" cy="29" r="6"/><path d="M42.5 33.5l4 4"/></svg><b>Analysis</b><small>التحليل</small></button>
+<button class="htile" data-go="reports" style="left:38.1%;top:83.3%;width:11%;height:13.8%"><svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5h18l8 8v30H12z"/><path d="M30 5v8h8"/><path d="M17 33l5-6 4 4 7-9"/></svg><b>التقارير</b><small>Reports</small></button>
+<button class="htile" data-go="banking" style="left:51.6%;top:83.3%;width:11%;height:13.8%"><svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18L24 6l19 12z"/><path d="M10 21v16M19 21v16M29 21v16M38 21v16"/><path d="M5 42h38"/></svg><b>Banking</b><small>البنك</small></button>
+<button class="htile" data-go="view" style="left:64.75%;top:83.3%;width:11%;height:13.8%"><svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="8" width="16" height="14" rx="2"/><rect x="26" y="8" width="16" height="14" rx="2"/><rect x="6" y="26" width="16" height="14" rx="2"/><rect x="26" y="26" width="16" height="14" rx="2"/></svg><b>العرض</b><small>View</small></button>
+</div></div>`;
+function odHomeInit(){
+ document.body.insertAdjacentHTML('beforeend',HOME_HTML);
+ const st=$('hstage');const fit=()=>{st.style.setProperty('--u',(st.clientWidth/1600)+'px')};fit();window.addEventListener('resize',fit);
+ document.querySelectorAll('#home [data-go]').forEach(b=>b.onclick=()=>odHomeGo(b.dataset.go));
+ document.querySelectorAll('#home [data-emp]').forEach(b=>b.onclick=()=>odHomeGo('banking',b.dataset.emp));
+}
+function odHomeGo(k,emp){
+ if(k==='analysis')return odAnPickOpen();
+ if(k==='reports')return odBankPick('التقارير','اختر البنك لعرض تقاريره وإنشائها',c=>odOpenBankTab(c,'reports'));
+ if(k==='view')return odBankPick('العرض','اختر البنك لعرض صفحاته',c=>odViewTiles(c));
+ if(k==='banking'){if(!(OD.args||{}).isAdmin){odToast('صفحة Banking للمدير فقط');return}odCmd({type:'nav',view:'bank',emp:emp||null});odToast('🏦 جاري فتح البنك…')}
 }
 function odPickBank(code){
  if(OD.anBank!==code){AN.rows=null;AN.raw=null;AN.spec=null;AN.edit=false;AN._D=null;AN._ov=null}
@@ -2424,8 +2477,9 @@ function odOnMessage(ev){const d=ev.data;if(!d||d.type!=='streamlit:render')retu
 function odBoot(){
  const P=OD.args||{};
  document.querySelectorAll('.bcard[data-b]').forEach(c=>{const b=c.dataset.b;if(b==='an')return;if(!(P.banks||[]).includes(CODE[b]))c.style.display='none'});
- document.body.insertAdjacentHTML('beforeend','<div id="anpick" class="screen"><button class="back" id="anpickback">← رجوع</button><h1 class="gtxt">Analysis</h1><p>اختر البنك لتحميل بياناته من Odoo</p><div class="row" id="anrow"></div></div>');
- $('anpickback').onclick=()=>go('banks');
+ document.body.insertAdjacentHTML('beforeend','<div id="anpick" class="screen"><button class="back" id="anpickback">← رجوع</button><h1 class="gtxt" id="anpickh">Analysis</h1><p id="anpickp">اختر البنك لتحميل بياناته من Odoo</p><div class="row" id="anrow"></div></div>');
+ $('anpickback').onclick=()=>{if(OD.pkStep===2&&OD.pk)odBankPick(OD.pk.title,OD.pk.sub,OD.pk.cb);else go('home')};
+ odHomeInit();
  const _rt=renderTabs;renderTabs=function(){_rt();odHeadIcons()};
  const _rp=renderPage;renderPage=function(){_rp();odHeadIcons()};
  const _ar=anRender;anRender=function(){
@@ -2447,7 +2501,7 @@ function odBoot(){
  if($('odfr'))$('odfr').onclick=()=>{odCmd({type:'refresh',bank:odCurBank()});odToast('🔄 جاري طلب التحديث من Odoo…')};
  if(P.logo){const m=document.createElement('div');m.id='brandmark';m.innerHTML='<img alt="" src="data:image/png;base64,'+P.logo+'"><b>إجادة</b>';document.body.appendChild(m)}
  setInterval(()=>odCmd({type:'tick'}),60000);
- go('banks');
+ go('home');
 }
 if(window.parent===window){document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;inset:0;display:grid;place-items:center;background:#0b0b12;color:#fff;z-index:99999;padding:20px;text-align:center;font-family:Tahoma,Arial">اللوحة دي بتشتغل بس من داخل التطبيق بعد تسجيل الدخول.</div>')}
 else{window.addEventListener('message',odOnMessage);stSend('streamlit:componentReady',{apiVersion:1})}
